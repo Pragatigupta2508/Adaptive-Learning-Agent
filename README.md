@@ -221,6 +221,10 @@ https://adaptive-learning-agent-92peswgasaj3mpjxuxgtiq.streamlit.app/
 
 For deployment, configure `MONGODB_URL` and `DATABASE_NAME` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
 
+<img width="1486" height="678" alt="Screenshot 2026-12-09 211004" src="https://github.com/user-attachments/assets/8eb1f541-cf46-4c91-b5c8-e68550e8059f" />
+<img width="1905" height="916" alt="Screenshot 2026-12-09 210916" src="https://github.com/user-attachments/assets/5fa063fe-e206-4fa9-baa1-01ab6160b8b5" />
+
+
 ## Future Scope
 
 Potential areas for further development include:
