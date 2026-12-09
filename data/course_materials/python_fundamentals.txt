@@ -1,0 +1,95 @@
+
+PYTHON PROGRAMMING — VERIFIED COURSE KNOWLEDGE BASE
+
+TOPIC 1: VARIABLES AND DATA TYPES
+
+Variables are names used to store references to data values in Python. Python is dynamically typed, so explicit type declarations are not required.
+
+Common built-in data types:
+- int: integer values, such as 10
+- float: decimal values, such as 3.14
+- str: text values, such as "Python"
+- bool: Boolean values, True or False
+- list: ordered, mutable collection
+- tuple: ordered, immutable collection
+- dict: key-value mapping
+- set: unordered collection of unique elements
+
+The type() function returns the type of an object.
+The int(), float(), str() and bool() functions perform type conversions.
+
+TOPIC 2: LOOPS
+
+Loops execute a block of code repeatedly.
+
+A for loop iterates over items in an iterable:
+for number in range(5):
+    print(number)
+
+The range(5) function produces values from 0 to 4.
+
+A while loop repeats as long as its condition is True:
+count = 0
+while count < 5:
+    print(count)
+    count += 1
+
+The break statement terminates the nearest loop.
+The continue statement skips the current iteration and proceeds to the next one.
+
+TOPIC 3: FUNCTIONS
+
+Functions are reusable blocks of code defined using the def keyword.
+
+Example:
+def greet(name):
+    return "Hello " + name
+
+A function can accept parameters and return a result.
+The return statement sends a value back to the caller.
+Parameters are variables in the function definition.
+Arguments are the actual values passed during a function call.
+Python supports default arguments and keyword arguments.
+
+TOPIC 4: LISTS
+
+A list is an ordered, mutable collection in Python.
+
+Example:
+numbers = [10, 20, 30]
+
+Indexing starts at 0.
+numbers[0] returns 10.
+
+Common list operations:
+- append(x): adds an item at the end
+- insert(i, x): inserts an item at a specified position
+- remove(x): removes the first matching item
+- pop(): removes and returns an item
+- sort(): sorts the list in place
+- len(numbers): returns the number of items
+
+Lists support slicing, for example numbers[0:2].
+
+TOPIC 5: OBJECT-ORIENTED PROGRAMMING
+
+Object-oriented programming organizes code using classes and objects.
+
+A class is a blueprint for creating objects.
+An object is an instance of a class.
+The __init__ method initializes an object's attributes.
+The self parameter refers to the current instance.
+
+Example:
+class Student:
+    def __init__(self, name):
+        self.name = name
+
+    def display(self):
+        return self.name
+
+Four important OOP concepts:
+- Encapsulation: bundling data and methods together.
+- Inheritance: creating a class based on another class.
+- Polymorphism: using a common interface with different implementations.
+- Abstraction: exposing essential functionality while hiding implementation details.
