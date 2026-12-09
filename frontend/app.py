@@ -1,9 +1,32 @@
+import os
+import sys
+from pathlib import Path
 import streamlit as st
-import requests
 import pandas as pd
 
-API_URL = "http://127.0.0.1:8000"
+# Load Streamlit Cloud secrets before importing backend modules
+try:
+    if "MONGODB_URL" in st.secrets:
+        os.environ["MONGODB_URL"] = st.secrets["MONGODB_URL"]
 
+    if "DATABASE_NAME" in st.secrets:
+        os.environ["DATABASE_NAME"] = st.secrets["DATABASE_NAME"]
+
+except Exception:
+    pass
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from backend.app.api import routes as backend_routes
+from backend.app.models.schemas import AssessmentSubmission
+from backend.app.database.mongodb import check_database_connection
+from backend.app.services.knowledge_base import collection, ingest_materials
+
+if collection.count() == 0:
+    with st.spinner("Initializing course knowledge base..."):
+        count = ingest_materials()
+    st.success(f"Knowledge base initialized with {count} chunks.")
 st.set_page_config(
     page_title="Adaptive Learning Agent",
     page_icon="🎓",
@@ -124,16 +147,38 @@ for key, value in defaults.items():
         st.session_state[key] = value
 
 
+
 def api_request(method, endpoint, **kwargs):
     try:
-        response = requests.request(
-            method, f"{API_URL}{endpoint}", timeout=90, **kwargs
-        )
-        response.raise_for_status()
-        return response.json()
-    except requests.RequestException as error:
-        st.error(f"Backend request failed: {error}")
+        payload = kwargs.get("json", {})
+
+        if method == "POST" and endpoint == "/agents/run":
+            submission = AssessmentSubmission(**payload)
+            return backend_routes.run_learning_agents(submission)
+
+        if method == "POST" and endpoint == "/assignment/submit":
+            request = backend_routes.AssignmentSubmissionRequest(**payload)
+            return backend_routes.submit_assignment(request)
+
+        if method == "POST" and endpoint.startswith("/assignment/adapt/"):
+            assignment_id = endpoint.rsplit("/", 1)[-1]
+            return backend_routes.adapt_after_assignment(assignment_id)
+
+        if method == "POST" and endpoint.startswith("/students/") and endpoint.endswith("/next-assignment"):
+            student_id = endpoint.split("/")[2]
+            return backend_routes.generate_next_assignment(student_id)
+
+        if method == "GET" and endpoint.startswith("/students/") and endpoint.endswith("/history"):
+            student_id = endpoint.split("/")[2]
+            return backend_routes.get_student_history(student_id)
+
+        st.error(f"Unsupported backend request: {method} {endpoint}")
         return None
+
+    except Exception as error:
+        st.error(f"Backend operation failed: {error}")
+        return None
+
 
 
 def card(label, value, foot="", accent=""):
@@ -244,14 +289,14 @@ with st.sidebar:
     if st.button("↻ Refresh backend status", use_container_width=True):
         st.rerun()
     try:
-        health_response = requests.get(f"{API_URL}/docs", timeout=5)
-        if health_response.status_code == 200:
-            st.success("Backend connected")
+        
+        if check_database_connection():
+            st.success("Database connected")
         else:
-            st.warning("Backend is responding; check API docs if needed.")
-    except requests.RequestException:
-        st.warning("Backend is not reachable")
-    st.caption("Adaptive Learning Agent · ESE MVP")
+            st.warning("Database connection failed")
+    except Exception as error:
+        st.warning(f"Database unavailable: {error}")
+        st.caption("Adaptive Learning Agent · ESE MVP")
 
 
 # ------------------------------- HEADER --------------------------------
