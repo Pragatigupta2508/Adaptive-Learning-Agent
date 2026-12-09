@@ -170,6 +170,7 @@ def get_student_history(student_id: str):
 from backend.app.agents.learning_workflow import learning_workflow
 
 
+
 @router.post("/agents/run")
 def run_learning_agents(submission: AssessmentSubmission):
 
@@ -182,14 +183,60 @@ def run_learning_agents(submission: AssessmentSubmission):
         "answers": answers
     })
 
+    now = datetime.now(timezone.utc)
+
+    performance = result["performance_report"]
+
+    # Create student record if it doesn't exist
+    students_collection.update_one(
+        {"student_id": submission.student_id},
+        {
+            "$set": {
+                "name": submission.student_name,
+                "subject": "Python Programming"
+            },
+            "$setOnInsert": {
+                "created_at": now
+            }
+        },
+        upsert=True
+    )
+
+    # Save assessment history
+    assessment_collection.insert_one({
+        "student_id": submission.student_id,
+        "student_name": submission.student_name,
+        "performance": performance,
+        "submitted_at": now
+    })
+
+    # Update persistent learning progress
+    progress_collection.update_one(
+        {"student_id": submission.student_id},
+        {
+            "$set": {
+                "latest_performance": performance,
+                "updated_at": now
+            },
+            "$inc": {
+                "assessment_count": 1
+            },
+            "$setOnInsert": {
+                "student_id": submission.student_id
+            }
+        },
+        upsert=True
+    )
+
+    # Save personalized assignment
     assignment_record = {
         "student_id": submission.student_id,
         "student_name": submission.student_name,
-        "performance": result["performance_report"],
+        "performance": performance,
         "learning_plan": result["learning_plan"],
         "assignment": result["assignment"],
         "status": "generated",
-        "generated_at": datetime.now(timezone.utc)
+        "generated_at": now
     }
 
     saved_assignment = assignments_collection.insert_one(
@@ -200,11 +247,12 @@ def run_learning_agents(submission: AssessmentSubmission):
         "student_id": submission.student_id,
         "student_name": submission.student_name,
         "assignment_id": str(saved_assignment.inserted_id),
-        "performance": result["performance_report"],
+        "performance": performance,
         "learning_plan": result["learning_plan"],
         "assignment": result["assignment"],
         "message": "Personalized assignment generated and saved successfully"
     }
+
 @router.post("/assignment/submit")
 def submit_assignment(request: AssignmentSubmissionRequest):
 
