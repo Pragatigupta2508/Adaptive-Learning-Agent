@@ -232,7 +232,7 @@ def submit_assignment(request: AssignmentSubmissionRequest):
 
     assessment_collection.insert_one({
         "student_id": assignment_record["student_id"],
-        "student_name": assignment_record["student_name"],
+        "student_name": assignment_record.get("student_name", "Student"),
         "assignment_id": request.assignment_id,
         "evaluation": evaluation,
         "submitted_at": datetime.now(timezone.utc)
