@@ -1,7 +1,14 @@
 from collections import defaultdict
 
+from backend.app.core.config import settings
+
+
+def is_correct_answer(answer, correct_answer):
+    return str(answer).strip().lower() == str(correct_answer).strip().lower()
+
 
 def analyze_performance(answers):
+    """Performance Analyzer agent: score each topic and classify strengths and gaps."""
     topic_stats = defaultdict(lambda: {
         "total": 0,
         "correct": 0
@@ -12,7 +19,7 @@ def analyze_performance(answers):
 
         topic_stats[topic]["total"] += 1
 
-        if answer.answer.strip().lower() == answer.correct_answer.strip().lower():
+        if is_correct_answer(answer.answer, answer.correct_answer):
             topic_stats[topic]["correct"] += 1
 
     topic_performance = []
@@ -38,9 +45,9 @@ def analyze_performance(answers):
             "correct_answers": correct
         })
 
-        if score < 60:
+        if score < settings.WEAK_SCORE_THRESHOLD:
             weak_topics.append(topic)
-        elif score >= 80:
+        elif score >= settings.STRONG_SCORE_THRESHOLD:
             strong_topics.append(topic)
 
     overall_score = (
