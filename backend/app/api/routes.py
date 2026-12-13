@@ -1,18 +1,30 @@
-
+import hashlib
+import hmac
+import os
 from datetime import datetime, timezone
-from typing import List
-from bson import ObjectId
-from fastapi import APIRouter
-from pydantic import BaseModel
 
-from backend.app.models.schemas import AssessmentSubmission
+from bson import ObjectId
+from fastapi import APIRouter, HTTPException
+from pymongo.errors import DuplicateKeyError
+
+from backend.app.core.config import COURSE_CATALOG, DEFAULT_COURSE_ID
+from backend.app.models.schemas import (
+    AssessmentSubmission,
+    AssignmentEvaluationRequest,
+    AssignmentSubmissionRequest,
+    LoginRequest,
+    RegisterRequest,
+)
 from backend.app.services.performance_service import analyze_performance
 from backend.app.agents.adaptive_engine import adapt_learning_path
 from backend.app.agents.curriculum_planner import create_learning_path
-from backend.app.agents.assignment_generator import generate_assignment
+from backend.app.agents.assignment_generator import (
+    build_diagnostic,
+    diagnostic_answer_key,
+    generate_assignment,
+)
 from backend.app.agents.evaluation_agent import evaluate_assignment
-from backend.app.agents.adaptive_engine import adapt_learning_path
-
+from backend.app.agents.learning_workflow import learning_workflow
 from backend.app.database.mongodb import (
     students_collection,
     assessment_collection,
@@ -22,63 +34,189 @@ from backend.app.database.mongodb import (
 
 router = APIRouter()
 
-
-class SubmittedAnswer(BaseModel):
-    question_id: str
-    answer: str
+PASSWORD_ITERATIONS = 200_000
 
 
-class AssignmentEvaluationRequest(BaseModel):
-    answers: List[SubmittedAnswer]
-    questions: list
+# ------------------------------------------------------------------ helpers
 
-class AssignmentSubmissionRequest(BaseModel):
-    assignment_id: str
-    answers: List[SubmittedAnswer]
-    
-@router.post("/assessment/submit")
-def submit_assessment(submission: AssessmentSubmission):
-    report = analyze_performance(submission.answers)
+def _now():
+    return datetime.now(timezone.utc)
 
-    student = students_collection.find_one(
-        {"student_id": submission.student_id}
-    )
 
-    if not student:
-        students_collection.insert_one({
-            "student_id": submission.student_id,
-            "name": submission.student_name,
-            "subject": "Python Programming",
-            "created_at": datetime.now(timezone.utc)
-        })
+def _require_course(course_id):
+    if course_id not in COURSE_CATALOG:
+        raise HTTPException(status_code=404, detail=f"Unknown course: {course_id}")
+    return COURSE_CATALOG[course_id]
 
-    assessment_record = {
-        "student_id": submission.student_id,
-        "student_name": submission.student_name,
-        "performance": report,
-        "submitted_at": datetime.now(timezone.utc)
+
+def _course_filter(student_id, course_id):
+    """Match a student's records for one course.
+
+    Records written before multi-course support have no course_id; they
+    belong to the original Python course.
+    """
+    if course_id == DEFAULT_COURSE_ID:
+        return {
+            "student_id": student_id,
+            "$or": [{"course_id": course_id}, {"course_id": {"$exists": False}}]
+        }
+    return {"student_id": student_id, "course_id": course_id}
+
+
+def _parse_object_id(value, label="assignment"):
+    if not ObjectId.is_valid(value):
+        raise HTTPException(status_code=400, detail=f"Invalid {label} ID")
+    return ObjectId(value)
+
+
+def _hash_password(password, salt=None):
+    salt = salt or os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS)
+    return salt.hex(), digest.hex()
+
+
+def _verify_password(password, salt_hex, hash_hex):
+    _, candidate = _hash_password(password, bytes.fromhex(salt_hex))
+    return hmac.compare_digest(candidate, hash_hex)
+
+
+def _public_student(student):
+    return {
+        "student_id": student["student_id"],
+        "name": student.get("name", "Student"),
+        "courses": student.get("courses", []),
+        "created_at": student.get("created_at"),
     }
 
-    assessment_collection.insert_one(assessment_record)
+
+def _record_assessment(student_id, student_name, course_id, performance, now, learning_plan=None):
+    """Persist a placement result: student enrolment, history entry and progress."""
+    students_collection.update_one(
+        {"student_id": student_id},
+        {
+            "$set": {"name": student_name},
+            "$addToSet": {"courses": course_id},
+            "$setOnInsert": {"created_at": now}
+        },
+        upsert=True
+    )
+
+    assessment_collection.insert_one({
+        "student_id": student_id,
+        "student_name": student_name,
+        "course_id": course_id,
+        "type": "diagnostic",
+        "performance": performance,
+        "submitted_at": now
+    })
+
+    progress_update = {
+        "course_id": course_id,
+        "latest_performance": performance,
+        "updated_at": now
+    }
+
+    if learning_plan is not None:
+        progress_update["learning_plan"] = learning_plan
+        progress_update["updated_learning_path"] = None
 
     progress_collection.update_one(
-        {"student_id": submission.student_id},
+        _course_filter(student_id, course_id),
         {
-            "$set": {
-                "latest_performance": report,
-                "updated_at": datetime.now(timezone.utc)
-            },
-            "$setOnInsert": {
-                "student_id": submission.student_id
-            },
+            "$set": progress_update,
+            "$setOnInsert": {"student_id": student_id},
             "$inc": {"assessment_count": 1}
         },
         upsert=True
     )
 
+
+def _strip_answers(questions):
+    hidden = {"correct_answer", "explanation"}
+    return [{k: v for k, v in q.items() if k not in hidden} for q in questions]
+
+
+# -------------------------------------------------------------- auth/catalog
+
+@router.post("/auth/register")
+def register_student(request: RegisterRequest):
+    student_id = request.student_id.strip().upper()
+    existing = students_collection.find_one({"student_id": student_id})
+
+    if existing and existing.get("password_hash"):
+        raise HTTPException(status_code=409, detail="That student ID is already registered. Sign in instead.")
+
+    salt, password_hash = _hash_password(request.password)
+
+    try:
+        students_collection.update_one(
+            {"student_id": student_id},
+            {
+                "$set": {
+                    "name": request.name.strip(),
+                    "password_salt": salt,
+                    "password_hash": password_hash
+                },
+                "$setOnInsert": {"created_at": _now(), "courses": []}
+            },
+            upsert=True
+        )
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="That student ID is already registered.")
+
+    student = students_collection.find_one({"student_id": student_id})
+    return {"message": "Account created", "student": _public_student(student)}
+
+
+@router.post("/auth/login")
+def login_student(request: LoginRequest):
+    student_id = request.student_id.strip().upper()
+    student = students_collection.find_one({"student_id": student_id})
+
+    if not student or not student.get("password_hash"):
+        raise HTTPException(status_code=401, detail="No account found for that student ID. Create one to get started.")
+
+    if not _verify_password(request.password, student["password_salt"], student["password_hash"]):
+        raise HTTPException(status_code=401, detail="Incorrect password.")
+
+    students_collection.update_one({"student_id": student_id}, {"$set": {"last_login_at": _now()}})
+    return {"message": "Signed in", "student": _public_student(student)}
+
+
+@router.get("/courses")
+def list_courses():
+    return {"courses": list(COURSE_CATALOG.values())}
+
+
+@router.get("/courses/{course_id}/diagnostic")
+def get_diagnostic(course_id: str):
+    course = _require_course(course_id)
+    return {
+        "course_id": course_id,
+        "course_title": course["title"],
+        "questions": _strip_answers(build_diagnostic(course_id))
+    }
+
+
+# -------------------------------------------------------- assessment/agents
+
+@router.post("/assessment/submit")
+def submit_assessment(submission: AssessmentSubmission):
+    _require_course(submission.course_id)
+    report = analyze_performance(submission.answers)
+
+    _record_assessment(
+        submission.student_id,
+        submission.student_name,
+        submission.course_id,
+        report,
+        _now()
+    )
+
     return {
         "student_id": submission.student_id,
         "student_name": submission.student_name,
+        "course_id": submission.course_id,
         "message": "Assessment saved successfully",
         **report
     }
@@ -86,17 +224,20 @@ def submit_assessment(submission: AssessmentSubmission):
 
 @router.post("/learning/generate")
 def generate_learning(submission: AssessmentSubmission):
+    _require_course(submission.course_id)
     report = analyze_performance(submission.answers)
 
     learning_plan = create_learning_path(report)
 
     assignment = generate_assignment(
-        learning_plan["learning_path"]
+        learning_plan["learning_path"],
+        course_id=submission.course_id
     )
 
     return {
         "student_id": submission.student_id,
         "student_name": submission.student_name,
+        "course_id": submission.course_id,
         "performance": report,
         "learning_plan": learning_plan,
         "assignment": assignment
@@ -104,148 +245,70 @@ def generate_learning(submission: AssessmentSubmission):
 
 
 @router.post("/assignment/evaluate")
-def evaluate_student_assignment(
-    request: AssignmentEvaluationRequest
-):
-    submitted_answers = [
-        answer.model_dump()
-        for answer in request.answers
-    ]
-
-    result = evaluate_assignment(
-        submitted_answers,
-        request.questions
-    )
-
-    return result
+def evaluate_student_assignment(request: AssignmentEvaluationRequest):
+    submitted_answers = [answer.model_dump() for answer in request.answers]
+    return evaluate_assignment(submitted_answers, request.questions)
 
 
 @router.post("/learning/adapt")
 def adapt_curriculum(request: AssignmentEvaluationRequest):
-    submitted_answers = [
-        answer.model_dump()
-        for answer in request.answers
-    ]
-
-    evaluation = evaluate_assignment(
-        submitted_answers,
-        request.questions
-    )
-
-    adaptive_plan = adapt_learning_path(evaluation)
+    submitted_answers = [answer.model_dump() for answer in request.answers]
+    evaluation = evaluate_assignment(submitted_answers, request.questions)
 
     return {
         "evaluation": evaluation,
-        "adaptive_plan": adaptive_plan
+        "adaptive_plan": adapt_learning_path(evaluation)
     }
-@router.get("/students/{student_id}/history")
-def get_student_history(student_id: str):
-
-    student = students_collection.find_one(
-        {"student_id": student_id},
-        {"_id": 0}
-    )
-
-    if not student:
-        return {"message": "Student not found"}
-
-    assessments = list(
-        assessment_collection.find(
-            {"student_id": student_id},
-            {"_id": 0}
-        ).sort("submitted_at", -1)
-    )
-
-    progress = progress_collection.find_one(
-        {"student_id": student_id},
-        {"_id": 0}
-    )
-
-    return {
-        "student": student,
-        "assessment_count": len(assessments),
-        "assessment_history": assessments,
-        "current_progress": progress
-    }
-from backend.app.agents.learning_workflow import learning_workflow
-
 
 
 @router.post("/agents/run")
 def run_learning_agents(submission: AssessmentSubmission):
+    """Run the multi-agent workflow on a placement assessment and save the result."""
+    course_id = submission.course_id
+    _require_course(course_id)
 
-    answers = [
-        answer.model_dump()
-        for answer in submission.answers
-    ]
+    # Grade diagnostic questions against the server's answer key rather than
+    # trusting the correct answers supplied by the client.
+    answer_key = diagnostic_answer_key(course_id)
+    answers = []
+
+    for answer in submission.answers:
+        record = answer.model_dump()
+        record["correct_answer"] = answer_key.get(answer.question_id, answer.correct_answer)
+        answers.append(record)
 
     result = learning_workflow.invoke({
+        "course_id": course_id,
         "answers": answers
     })
 
-    now = datetime.now(timezone.utc)
-
+    now = _now()
     performance = result["performance_report"]
 
-    # Create student record if it doesn't exist
-    students_collection.update_one(
-        {"student_id": submission.student_id},
-        {
-            "$set": {
-                "name": submission.student_name,
-                "subject": "Python Programming"
-            },
-            "$setOnInsert": {
-                "created_at": now
-            }
-        },
-        upsert=True
+    _record_assessment(
+        submission.student_id,
+        submission.student_name,
+        course_id,
+        performance,
+        now,
+        learning_plan=result["learning_plan"]
     )
 
-    # Save assessment history
-    assessment_collection.insert_one({
+    saved_assignment = assignments_collection.insert_one({
         "student_id": submission.student_id,
         "student_name": submission.student_name,
-        "performance": performance,
-        "submitted_at": now
-    })
-
-    # Update persistent learning progress
-    progress_collection.update_one(
-        {"student_id": submission.student_id},
-        {
-            "$set": {
-                "latest_performance": performance,
-                "updated_at": now
-            },
-            "$inc": {
-                "assessment_count": 1
-            },
-            "$setOnInsert": {
-                "student_id": submission.student_id
-            }
-        },
-        upsert=True
-    )
-
-    # Save personalized assignment
-    assignment_record = {
-        "student_id": submission.student_id,
-        "student_name": submission.student_name,
+        "course_id": course_id,
         "performance": performance,
         "learning_plan": result["learning_plan"],
         "assignment": result["assignment"],
         "status": "generated",
         "generated_at": now
-    }
-
-    saved_assignment = assignments_collection.insert_one(
-        assignment_record
-    )
+    })
 
     return {
         "student_id": submission.student_id,
         "student_name": submission.student_name,
+        "course_id": course_id,
         "assignment_id": str(saved_assignment.inserted_id),
         "performance": performance,
         "learning_plan": result["learning_plan"],
@@ -253,89 +316,91 @@ def run_learning_agents(submission: AssessmentSubmission):
         "message": "Personalized assignment generated and saved successfully"
     }
 
+
+# -------------------------------------------------------------- assignments
+
 @router.post("/assignment/submit")
 def submit_assignment(request: AssignmentSubmissionRequest):
-
-    if not ObjectId.is_valid(request.assignment_id):
-        return {"message": "Invalid assignment ID"}
-
-    assignment_record = assignments_collection.find_one({
-        "_id": ObjectId(request.assignment_id)
-    })
+    assignment_oid = _parse_object_id(request.assignment_id)
+    assignment_record = assignments_collection.find_one({"_id": assignment_oid})
 
     if not assignment_record:
-        return {"message": "Assignment not found"}
+        raise HTTPException(status_code=404, detail="Assignment not found")
 
-    submitted_answers = [
-        answer.model_dump()
-        for answer in request.answers
-    ]
+    if assignment_record.get("status") != "generated":
+        raise HTTPException(status_code=409, detail="This assignment has already been submitted.")
 
-    questions = assignment_record["assignment"]["questions"]
-
+    submitted_answers = [answer.model_dump() for answer in request.answers]
     evaluation = evaluate_assignment(
         submitted_answers,
-        questions
+        assignment_record["assignment"]["questions"]
     )
 
     assessment_collection.insert_one({
         "student_id": assignment_record["student_id"],
         "student_name": assignment_record.get("student_name", "Student"),
+        "course_id": assignment_record.get("course_id", DEFAULT_COURSE_ID),
+        "type": "assignment",
         "assignment_id": request.assignment_id,
         "evaluation": evaluation,
-        "submitted_at": datetime.now(timezone.utc)
+        "submitted_at": _now()
     })
 
     assignments_collection.update_one(
-        {"_id": ObjectId(request.assignment_id)},
-        {"$set": {"status": "evaluated"}}
+        {"_id": assignment_oid},
+        {"$set": {"status": "evaluated", "evaluation": evaluation}}
     )
 
     return {
         "message": "Assignment evaluated successfully",
         "evaluation": evaluation
     }
+
+
 @router.post("/assignment/adapt/{assignment_id}")
 def adapt_after_assignment(assignment_id: str):
-
-    if not ObjectId.is_valid(assignment_id):
-        return {"message": "Invalid assignment ID"}
-
-    assignment_record = assignments_collection.find_one({
-        "_id": ObjectId(assignment_id)
-    })
+    assignment_oid = _parse_object_id(assignment_id)
+    assignment_record = assignments_collection.find_one({"_id": assignment_oid})
 
     if not assignment_record:
-        return {"message": "Assignment not found"}
+        raise HTTPException(status_code=404, detail="Assignment not found")
 
     evaluation_record = assessment_collection.find_one(
-        {
-            "assignment_id": assignment_id
-        },
+        {"assignment_id": assignment_id},
         sort=[("submitted_at", -1)]
     )
 
     if not evaluation_record:
-        return {"message": "No evaluation found for this assignment"}
+        raise HTTPException(status_code=404, detail="No evaluation found for this assignment")
 
     evaluation = evaluation_record["evaluation"]
+    course_id = assignment_record.get("course_id", DEFAULT_COURSE_ID)
 
-    adaptive_plan = adapt_learning_path(evaluation)
+    previous_plan = assignment_record.get("learning_plan") or {}
+    previous_path = (
+        previous_plan.get("learning_path")
+        or previous_plan.get("updated_learning_path")
+        or []
+    )
+
+    adaptive_plan = adapt_learning_path(evaluation, previous_path)
 
     progress_collection.update_one(
-        {"student_id": assignment_record["student_id"]},
+        _course_filter(assignment_record["student_id"], course_id),
         {
             "$set": {
+                "course_id": course_id,
                 "latest_evaluation": evaluation,
                 "updated_learning_path": adaptive_plan,
-                "updated_at": datetime.now(timezone.utc)
-            }
+                "updated_at": _now()
+            },
+            "$setOnInsert": {"student_id": assignment_record["student_id"]}
         },
         upsert=True
     )
 
     assignments_collection.update_one(
-        {"_id": ObjectId(assignment_id)},
+        {"_id": assignment_oid},
         {"$set": {"status": "adapted"}}
     )
 
@@ -345,32 +410,139 @@ def adapt_after_assignment(assignment_id: str):
         "adaptive_plan": adaptive_plan
     }
 
-@router.post("/students/{student_id}/next-assignment")
-def generate_next_assignment(student_id: str):
 
-    progress = progress_collection.find_one(
-        {"student_id": student_id}
-    )
+@router.post("/students/{student_id}/next-assignment")
+def generate_next_assignment(student_id: str, course_id: str = DEFAULT_COURSE_ID):
+    _require_course(course_id)
+    progress = progress_collection.find_one(_course_filter(student_id, course_id))
 
     if not progress or not progress.get("updated_learning_path"):
-        return {"message": "No adaptive learning path found"}
+        raise HTTPException(status_code=404, detail="No adaptive learning path found. Submit an assignment first.")
 
-    adaptive_path = progress["updated_learning_path"]["updated_learning_path"]
+    adaptive_plan = progress["updated_learning_path"]
+    adaptive_path = adaptive_plan["updated_learning_path"]
 
-    assignment = generate_assignment(adaptive_path)
+    # Avoid repeating questions from the learner's recent assignments.
+    recent = assignments_collection.find(
+        _course_filter(student_id, course_id),
+        {"assignment.questions.question": 1}
+    ).sort("generated_at", -1).limit(5)
 
-    record = {
-        "student_id": student_id,
-        "learning_plan": progress["updated_learning_path"],
-        "assignment": assignment,
-        "status": "generated",
-        "generated_at": datetime.now(timezone.utc)
+    seen_questions = {
+        question.get("question")
+        for record in recent
+        for question in record.get("assignment", {}).get("questions", [])
     }
 
-    saved = assignments_collection.insert_one(record)
+    assignment = generate_assignment(adaptive_path, course_id=course_id, exclude_questions=seen_questions)
+    student = students_collection.find_one({"student_id": student_id}) or {}
+
+    saved = assignments_collection.insert_one({
+        "student_id": student_id,
+        "student_name": student.get("name", "Student"),
+        "course_id": course_id,
+        "learning_plan": adaptive_plan,
+        "assignment": assignment,
+        "status": "generated",
+        "generated_at": _now()
+    })
 
     return {
         "message": "Next personalized assignment generated",
         "assignment_id": str(saved.inserted_id),
         "assignment": assignment
     }
+
+
+# ----------------------------------------------------------------- progress
+
+@router.get("/students/{student_id}/history")
+def get_student_history(student_id: str, course_id: str | None = None):
+    student = students_collection.find_one(
+        {"student_id": student_id},
+        {"_id": 0, "password_hash": 0, "password_salt": 0}
+    )
+
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    query = _course_filter(student_id, course_id) if course_id else {"student_id": student_id}
+
+    assessments = list(
+        assessment_collection.find(query, {"_id": 0}).sort("submitted_at", -1)
+    )
+
+    progress = progress_collection.find_one(
+        _course_filter(student_id, course_id or DEFAULT_COURSE_ID),
+        {"_id": 0}
+    )
+
+    return {
+        "student": student,
+        "assessment_count": len(assessments),
+        "assessment_history": assessments,
+        "current_progress": progress
+    }
+
+
+@router.get("/students/{student_id}/courses")
+def get_course_overview(student_id: str):
+    """Per-course status for the catalog page: new, in progress, with latest score."""
+    overview = {}
+
+    for course_id in COURSE_CATALOG:
+        progress = progress_collection.find_one(_course_filter(student_id, course_id), {"_id": 0})
+
+        if not progress:
+            overview[course_id] = {"status": "new"}
+            continue
+
+        latest_eval = progress.get("latest_evaluation") or {}
+        latest_perf = progress.get("latest_performance") or {}
+
+        overview[course_id] = {
+            "status": "in_progress",
+            "placement_score": latest_perf.get("overall_score"),
+            "latest_score": latest_eval.get("score", latest_perf.get("overall_score")),
+            "updated_at": progress.get("updated_at"),
+        }
+
+    return {"student_id": student_id, "courses": overview}
+
+
+@router.get("/students/{student_id}/courses/{course_id}/state")
+def get_course_state(student_id: str, course_id: str):
+    """Everything the workspace needs to resume a course where the learner left off."""
+    _require_course(course_id)
+    progress = progress_collection.find_one(_course_filter(student_id, course_id), {"_id": 0})
+
+    if not progress or not progress.get("latest_performance"):
+        return {"course_id": course_id, "is_new": True}
+
+    latest_assignment = assignments_collection.find_one(
+        _course_filter(student_id, course_id),
+        sort=[("generated_at", -1)]
+    )
+
+    state = {
+        "course_id": course_id,
+        "is_new": False,
+        "performance": progress.get("latest_performance"),
+        "learning_plan": progress.get("learning_plan"),
+        "adaptive_plan": progress.get("updated_learning_path"),
+        "assignment": None,
+        "assignment_id": None,
+        "evaluation": None,
+    }
+
+    if latest_assignment:
+        status = latest_assignment.get("status")
+        state["assignment_id"] = str(latest_assignment["_id"])
+        state["assignment_status"] = status
+
+        if status == "generated":
+            state["assignment"] = latest_assignment.get("assignment")
+        else:
+            state["evaluation"] = latest_assignment.get("evaluation") or progress.get("latest_evaluation")
+
+    return state

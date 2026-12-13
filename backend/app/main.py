@@ -1,41 +1,51 @@
-
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.routes import router
-from backend.app.database.mongodb import check_database_connection
-from backend.app.services.knowledge_base import collection, ingest_materials
+from backend.app.database.mongodb import check_database_connection, ensure_indexes
+from backend.app.services.knowledge_base import ensure_knowledge_base
+
+APP_NAME = "Adaptive Learning Agent"
+APP_VERSION = "1.1.0"
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("adaptive_learning")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("Initializing Adaptive Learning Agent...")
+    logger.info("Initializing %s...", APP_NAME)
 
-    if collection.count() == 0:
-        print("Course knowledge base is empty. Ingesting materials...")
-        count = ingest_materials()
-        print(f"Knowledge base initialized with {count} chunks.")
+    count, rebuilt = ensure_knowledge_base()
+    if rebuilt:
+        logger.info("Knowledge base (re)built with %s chunks.", count)
     else:
-        print(f"Knowledge base already contains {collection.count()} chunks.")
+        logger.info("Knowledge base up to date with %s chunks.", count)
+
+    if not ensure_indexes():
+        logger.warning("Could not create MongoDB indexes; is the database reachable?")
 
     yield
 
-    print("Adaptive Learning Agent shutting down.")
+    logger.info("%s shutting down.", APP_NAME)
 
 
 app = FastAPI(
-    title="Adaptive Learning Agent API",
+    title=f"{APP_NAME} API",
     description="Multi-agent AI system for personalized learning",
-    version="1.0.0",
+    version=APP_VERSION,
     lifespan=lifespan
 )
 
+# Wildcard origins cannot be combined with credentials under the CORS spec,
+# and this API does not use cookies, so credentials stay disabled.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -46,9 +56,9 @@ app.include_router(router)
 @app.get("/")
 def home():
     return {
-        "message": "Adaptive Learning Agent API",
+        "message": f"{APP_NAME} API",
         "status": "running",
-        "version": "1.0.0"
+        "version": APP_VERSION
     }
 
 
@@ -56,7 +66,7 @@ def home():
 def health():
     return {
         "status": "healthy",
-        "application": "Adaptive Learning Agent"
+        "application": APP_NAME
     }
 
 

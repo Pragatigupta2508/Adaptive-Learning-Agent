@@ -1,480 +1,961 @@
+import html
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
-import streamlit as st
+
+import altair as alt
 import pandas as pd
+import streamlit as st
 
-# Load Streamlit Cloud secrets before importing backend modules
-try:
-    if "MONGODB_URL" in st.secrets:
-        os.environ["MONGODB_URL"] = st.secrets["MONGODB_URL"]
-
-    if "DATABASE_NAME" in st.secrets:
-        os.environ["DATABASE_NAME"] = st.secrets["DATABASE_NAME"]
-
-except Exception:
-    pass
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-from backend.app.api import routes as backend_routes
-from backend.app.models.schemas import AssessmentSubmission
-from backend.app.database.mongodb import check_database_connection
-from backend.app.services.knowledge_base import collection, ingest_materials
-
-if collection.count() == 0:
-    with st.spinner("Initializing course knowledge base..."):
-        count = ingest_materials()
-    st.success(f"Knowledge base initialized with {count} chunks.")
 st.set_page_config(
-    page_title="Adaptive Learning Agent",
-    page_icon="🎓",
+    page_title="LearnPath · Adaptive Learning",
+    page_icon="◆",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ----------------------------- THEME ---------------------------------
-st.markdown("""
+# Load Streamlit Cloud secrets before importing backend modules.
+try:
+    for secret_name in ("MONGODB_URL", "DATABASE_NAME"):
+        if secret_name in st.secrets:
+            os.environ[secret_name] = st.secrets[secret_name]
+except Exception:
+    # No secrets file locally; the backend falls back to .env / environment.
+    pass
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+APP_VERSION = "1.1"
+
+
+# =============================================================== STYLES ====
+
+STYLES = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap');
 
 :root {
-  --bg:#070d19; --surface:#101a2b; --surface2:#142238; --line:rgba(164,190,220,.13);
-  --muted:#8da2bb; --text:#eff6ff; --cyan:#59e1d5; --blue:#6aaeff;
-  --violet:#a78bfa; --green:#61dfac; --gold:#f6c779;
+  --paper:#F6F5F1; --surface:#FFFFFF; --sunken:#EFEDE7;
+  --ink:#15171C; --ink-2:#3F444D; --muted:#737985; --line:#E3E0D8; --line-2:#D6D2C8;
+  --accent:#1E5B4F; --accent-ink:#164439; --accent-soft:#E4EEEA;
+  --amber:#A15C07; --amber-soft:#FBF0DC; --red:#B42318; --red-soft:#FDECEA;
+  --blue:#2F4F7F; --blue-soft:#E8EEF6;
+  --radius:12px;
 }
-html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
-.stApp {
-  background:
-    radial-gradient(ellipse at 12% 2%, rgba(28,190,190,.13), transparent 30%),
-    radial-gradient(ellipse at 90% 10%, rgba(107,95,220,.14), transparent 28%),
-    radial-gradient(ellipse at 55% 100%, rgba(31,105,158,.10), transparent 35%),
-    var(--bg);
-  color:var(--text);
+
+/* Inter for UI text. Icon spans are deliberately excluded so Material icons keep their font. */
+html, body, .stApp, .stApp div, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button {
+  font-family:'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
-[data-testid="stHeader"] { background:rgba(7,13,25,.75); }
-[data-testid="stSidebar"] {
-  background:linear-gradient(180deg,#0b1424,#0a1220);
-  border-right:1px solid var(--line);
+.stApp { background:var(--paper); color:var(--ink); }
+
+/* ---- Remove default Streamlit chrome --------------------------------- */
+#MainMenu, footer, [data-testid="stDecoration"], [data-testid="stToolbarActions"],
+[data-testid="stAppDeployButton"], [data-testid="stMainMenu"], [data-testid="stStatusWidget"],
+[class*="viewerBadge"], [data-testid="manage-app-button"] { display:none !important; }
+header[data-testid="stHeader"] { background:transparent; height:2.5rem; }
+
+[data-testid="stMainBlockContainer"], .block-container {
+  max-width:1180px; padding-top:3rem; padding-bottom:4rem;
 }
-[data-testid="stSidebar"] * { color:#dce8f7; }
-.block-container { padding-top:1.7rem; padding-bottom:3rem; max-width:1480px; }
-h1,h2,h3 { font-family:'Space Grotesk',sans-serif!important; color:var(--text)!important; letter-spacing:-.035em; }
-p,label,.stMarkdown { color:#c7d5e7; }
-.eyebrow { color:var(--cyan);font-size:.72rem;font-weight:700;letter-spacing:.19em;text-transform:uppercase; }
-.hero {
-  position:relative; overflow:hidden;
-  background:linear-gradient(112deg,rgba(18,57,76,.98),rgba(24,39,74,.97) 58%,rgba(46,35,82,.94));
-  border:1px solid rgba(103,218,224,.23); border-radius:26px;
-  padding:32px 34px; margin:4px 0 25px;
-  box-shadow:0 22px 70px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.06);
+
+/* ---- Typography ------------------------------------------------------- */
+h1, h2, h3, h4 { color:var(--ink) !important; letter-spacing:-.01em; }
+h1, h2, .serif { font-family:'Source Serif 4', Georgia, serif !important; font-weight:600 !important; }
+p, li, label, .stMarkdown { color:var(--ink-2); }
+.eyebrow { font-size:.72rem; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+.page-title { font-family:'Source Serif 4', Georgia, serif !important; font-size:2.1rem; font-weight:600; color:var(--ink); line-height:1.15; margin:.35rem 0 .4rem; }
+.page-lede { color:var(--ink-2); font-size:1rem; max-width:680px; margin:0; }
+.section-title { font-size:1.02rem; font-weight:600; color:var(--ink); margin:1.9rem 0 .25rem; }
+.section-note { color:var(--muted); font-size:.86rem; margin:0 0 .9rem; }
+.muted { color:var(--muted); }
+.mono { font-family:'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace !important; }
+
+/* ---- Sidebar ---------------------------------------------------------- */
+[data-testid="stSidebar"] { background:var(--surface); border-right:1px solid var(--line); min-width:250px !important; max-width:250px !important; }
+[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-top:1.4rem; }
+.wordmark { display:flex; align-items:center; gap:.55rem; font-weight:700; font-size:1.05rem; color:var(--ink); letter-spacing:-.01em; }
+.wordmark .mark { width:26px; height:26px; border-radius:7px; background:var(--accent); display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:.8rem; }
+.wordmark-sub { color:var(--muted); font-size:.78rem; margin:.3rem 0 0; }
+.side-label { font-size:.7rem; font-weight:600; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); margin:1.3rem 0 .45rem; }
+.profile { display:flex; gap:.7rem; align-items:center; }
+.avatar { width:36px; height:36px; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font-weight:700; display:flex; align-items:center; justify-content:center; font-size:.85rem; }
+.profile-name { font-weight:600; color:var(--ink); font-size:.92rem; line-height:1.2; }
+.profile-id { color:var(--muted); font-size:.78rem; }
+.side-course { border:1px solid var(--line); border-radius:10px; padding:.7rem .8rem; background:var(--paper); }
+.side-course .code { font-size:.7rem; color:var(--muted); font-weight:600; letter-spacing:.06em; }
+.side-course .title { font-weight:600; color:var(--ink); font-size:.9rem; margin-top:.15rem; }
+.side-foot { margin-top:2.2rem; padding-top:.9rem; border-top:1px solid var(--line); color:var(--muted); font-size:.74rem; line-height:1.6; }
+.side-foot b { color:var(--ink-2); font-weight:600; }
+.status-dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:.4rem; vertical-align:middle; }
+
+/* ---- Buttons ---------------------------------------------------------- */
+.stButton > button, .stFormSubmitButton > button {
+  border-radius:9px; font-weight:600; font-size:.9rem; padding:.55rem 1rem; min-height:2.6rem;
+  border:1px solid var(--line-2); background:var(--surface); color:var(--ink); box-shadow:none; transition:background .15s, border-color .15s;
 }
-.hero:after {
-  content:"";position:absolute;width:310px;height:310px;right:-80px;top:-160px;
-  border-radius:50%;border:1px solid rgba(113,232,226,.18);
-  box-shadow:0 0 0 28px rgba(113,232,226,.035),0 0 0 58px rgba(113,232,226,.025);
+.stButton > button:hover, .stFormSubmitButton > button:hover { border-color:var(--ink-2); color:var(--ink); background:var(--surface); }
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primaryFormSubmit"],
+[data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"] {
+  background:var(--accent); border-color:var(--accent); color:#fff;
 }
-.hero h1 { font-size:2.35rem;margin:8px 0 8px; }
-.hero p { color:#bfd1e4;margin:0;max-width:700px;font-size:1rem; }
-.hero-chip {
-  display:inline-flex;align-items:center;gap:7px;margin-top:19px;padding:7px 12px;
-  border-radius:30px;background:rgba(89,225,213,.11);border:1px solid rgba(89,225,213,.18);
-  color:#a6f4eb;font-size:.77rem;font-weight:600;
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primaryFormSubmit"]:hover,
+[data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {
+  background:var(--accent-ink); border-color:var(--accent-ink); color:#fff;
 }
-.section-title { font-family:'Space Grotesk';font-size:1.22rem;font-weight:700;color:#edf5ff;margin:22px 0 13px; }
-.section-subtitle { color:var(--muted);font-size:.86rem;margin-top:-8px;margin-bottom:14px; }
-.panel {
-  position:relative;overflow:hidden;
-  background:linear-gradient(145deg,rgba(20,35,56,.98),rgba(13,25,42,.98));
-  border:1px solid var(--line);border-radius:19px;padding:19px 21px;min-height:132px;
-  box-shadow:0 12px 30px rgba(0,0,0,.10);
+.stButton > button p, .stFormSubmitButton > button p { color:inherit; }
+
+/* ---- Inputs ----------------------------------------------------------- */
+[data-baseweb="input"], [data-baseweb="base-input"] { border-radius:9px !important; background:var(--surface) !important; }
+[data-testid="stTextInput"] label p { font-weight:500; color:var(--ink-2); font-size:.86rem; }
+
+/* ---- Tabs ------------------------------------------------------------- */
+.stTabs [data-baseweb="tab-list"] { gap:1.6rem; border-bottom:1px solid var(--line); }
+.stTabs [data-baseweb="tab"] { height:2.8rem; padding:0; background:transparent; color:var(--muted); font-weight:500; }
+.stTabs [data-baseweb="tab"] p { font-size:.93rem; }
+.stTabs [aria-selected="true"] { color:var(--ink) !important; }
+.stTabs [data-baseweb="tab-highlight"] { background:var(--accent); height:2px; }
+.stTabs [data-baseweb="tab-border"] { display:none; }
+.stTabs [data-baseweb="tab-panel"] { padding-top:1.2rem; }
+
+/* ---- Cards ------------------------------------------------------------ */
+[data-testid="stForm"] hr { margin:.9rem 0 !important; }
+[data-testid="stForm"] { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); padding:1.4rem 1.5rem; }
+[data-testid="stVerticalBlockBorderWrapper"], .stVerticalBlock[class*="st-key-card"] { border-radius:var(--radius); }
+[class*="st-key-card"] { background:var(--surface); border:1px solid var(--line) !important; border-radius:var(--radius); padding:1.25rem 1.3rem 1.1rem; }
+[data-testid="stExpander"] details { border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+[data-testid="stExpander"] summary p { font-size:.86rem; font-weight:500; color:var(--ink-2); }
+[data-testid="stAlert"] { border-radius:10px; }
+hr { border-color:var(--line) !important; }
+
+.tile { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1rem 1.1rem; height:100%; }
+.tile-label { font-size:.74rem; color:var(--muted); font-weight:500; }
+.tile-value { font-size:1.75rem; font-weight:600; color:var(--ink); margin-top:.3rem; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.tile-foot { font-size:.78rem; color:var(--muted); margin-top:.15rem; }
+
+.pill { display:inline-block; font-size:.7rem; font-weight:600; padding:.18rem .55rem; border-radius:999px; background:var(--sunken); color:var(--ink-2); margin-right:.3rem; letter-spacing:.01em; }
+.pill-high { background:var(--amber-soft); color:var(--amber); }
+.pill-medium { background:var(--blue-soft); color:var(--blue); }
+.pill-low, .pill-good { background:var(--accent-soft); color:var(--accent-ink); }
+.pill-bad { background:var(--red-soft); color:var(--red); }
+
+.course-code { font-size:.72rem; font-weight:600; letter-spacing:.08em; color:var(--muted); }
+.course-title { font-family:'Source Serif 4', Georgia, serif !important; word-break:normal; overflow-wrap:normal; hyphens:none; font-size:1.25rem; font-weight:600; color:var(--ink); margin:.25rem 0 .35rem; line-height:1.25; }
+.course-tagline { color:var(--ink-2); font-size:.9rem; margin:0 0 .8rem; min-height:3em; }
+.course-title { min-height:2.5em; }
+.course-meta { color:var(--muted); font-size:.8rem; margin-bottom:.6rem; }
+.topic-chips { display:flex; flex-wrap:wrap; align-content:flex-start; gap:.3rem; margin-bottom:.9rem; min-height:3.6rem; }
+.topic-chips span { font-size:.72rem; border:1px solid var(--line); border-radius:6px; padding:.12rem .45rem; color:var(--ink-2); background:var(--paper); }
+.course-status { display:flex; gap:.6rem; white-space:nowrap; justify-content:space-between; align-items:center; border-top:1px solid var(--line); padding-top:.75rem; margin-bottom:.7rem; font-size:.8rem; color:var(--muted); }
+.course-status b { color:var(--ink); font-weight:600; }
+
+.path-item { display:grid; grid-template-columns:2.2rem 1fr auto; gap:.9rem; align-items:start; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1rem 1.1rem; margin-bottom:.55rem; }
+.path-index { width:2rem; height:2rem; border-radius:50%; border:1px solid var(--line-2); display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:600; color:var(--ink-2); }
+.path-topic { font-weight:600; color:var(--ink); font-size:.97rem; }
+.path-action { color:var(--ink-2); font-size:.86rem; margin-top:.25rem; }
+.path-score { font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink); font-size:.95rem; text-align:right; }
+.path-score small { display:block; color:var(--muted); font-weight:500; font-size:.7rem; }
+
+.mastery-row { display:grid; grid-template-columns:minmax(120px, 190px) 1fr 3.2rem; align-items:center; gap:.9rem; padding:.5rem 0; border-bottom:1px solid var(--line); }
+.mastery-row:last-child { border-bottom:0; }
+.mastery-name { font-size:.88rem; color:var(--ink); font-weight:500; }
+.mastery-track { height:8px; background:var(--sunken); border-radius:99px; overflow:hidden; }
+.mastery-fill { height:100%; border-radius:99px; }
+.mastery-val { font-size:.85rem; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; color:var(--ink); }
+
+.pipeline { display:grid; grid-template-columns:repeat(6, 1fr); gap:.5rem; }
+.agent { border:1px solid var(--line); background:var(--surface); border-radius:10px; padding:.7rem .75rem; }
+.agent .step { font-size:.66rem; letter-spacing:.08em; font-weight:600; color:var(--muted); text-transform:uppercase; }
+.agent .name { font-size:.84rem; font-weight:600; color:var(--ink); margin:.2rem 0 .15rem; }
+.agent .desc { font-size:.74rem; color:var(--muted); line-height:1.4; }
+.agent.done { border-color:#BFD5CE; background:#F5FAF8; }
+.agent.done .step { color:var(--accent); }
+.agent.waiting { opacity:.6; }
+
+.question { margin:.2rem 0 .1rem; font-weight:600; color:var(--ink); font-size:.97rem; }
+.question-meta { color:var(--muted); font-size:.76rem; margin-bottom:.2rem; }
+.qnum { color:var(--muted); font-weight:500; margin-right:.35rem; font-variant-numeric:tabular-nums; }
+
+.review { border:1px solid var(--line); border-left:3px solid var(--accent); background:var(--surface); border-radius:10px; padding:.8rem 1rem; margin-bottom:.5rem; }
+.review.wrong { border-left-color:var(--red); }
+.review .q { font-weight:600; color:var(--ink); font-size:.9rem; }
+.review .a { font-size:.83rem; color:var(--ink-2); margin-top:.3rem; }
+.review .e { font-size:.8rem; color:var(--muted); margin-top:.25rem; }
+
+.callout { border:1px solid var(--line); background:var(--surface); border-radius:var(--radius); padding:1.1rem 1.2rem; }
+.callout-title { font-weight:600; color:var(--ink); font-size:.95rem; }
+.callout-body { color:var(--ink-2); font-size:.87rem; margin-top:.25rem; }
+
+/* ---- Sign-in screen --------------------------------------------------- */
+.brand-panel { background:var(--accent); border-radius:16px; padding:2.4rem 2.3rem; color:#E9F2EF; min-height:560px; display:flex; flex-direction:column; }
+.brand-panel .wordmark { color:#fff; }
+.brand-panel .wordmark .mark { background:#fff; color:var(--accent); }
+.brand-panel h1 { color:#fff !important; font-size:2.2rem; line-height:1.15; margin:2.6rem 0 .9rem; }
+.brand-panel p { color:#CFE0DA; font-size:.98rem; max-width:440px; }
+.brand-list { margin:1.6rem 0 0 !important; padding:0 !important; list-style:none; }
+.brand-list li { margin:0 !important; }
+.brand-list li { color:#E9F2EF; font-size:.9rem; padding:.55rem 0; border-top:1px solid rgba(255,255,255,.14); display:flex; gap:.8rem; }
+.brand-list li span { color:#9CC2B6; font-variant-numeric:tabular-nums; font-size:.8rem; padding-top:.1rem; }
+.brand-foot { margin-top:auto; padding-top:2rem; color:#9CC2B6; font-size:.78rem; }
+.auth-head { margin:.4rem 0 1.2rem; }
+.auth-head .page-title { font-size:1.7rem; }
+.legal { color:var(--muted); font-size:.75rem; margin-top:1.4rem; text-align:center; }
+
+.app-foot { margin-top:3.5rem; padding-top:1rem; border-top:1px solid var(--line); display:flex; justify-content:space-between; color:var(--muted); font-size:.75rem; }
+
+@media (max-width: 900px) {
+  .pipeline { grid-template-columns:repeat(2, 1fr); }
+  .brand-panel { min-height:auto; }
 }
-.panel:after { content:"";position:absolute;width:100px;height:100px;right:-45px;bottom:-55px;border-radius:50%;background:rgba(89,225,213,.07); }
-.panel-label { color:var(--muted);font-size:.73rem;font-weight:700;letter-spacing:.09em; }
-.panel-value { color:var(--text);font-family:'Space Grotesk';font-size:2.05rem;font-weight:700;margin-top:10px;line-height:1.1; }
-.panel-foot { color:#91a8c0;font-size:.77rem;margin-top:8px; }
-.topic-card {
-  background:linear-gradient(135deg,#14243a,#101d30);border:1px solid var(--line);
-  border-radius:16px;padding:16px 18px;margin-bottom:11px;
-  box-shadow:0 8px 22px rgba(0,0,0,.08);
-}
-.topic-name { font-weight:700;color:#f0f6ff;font-size:1rem; }
-.topic-meta { color:#9aadc3;font-size:.81rem;margin-top:7px;line-height:1.5; }
-.pill { display:inline-block;border-radius:30px;padding:5px 10px;font-size:.69rem;font-weight:700;margin-right:5px;background:rgba(89,225,213,.12);color:#7ce9df;border:1px solid rgba(89,225,213,.10); }
-.pill-warn { background:rgba(246,199,121,.12);color:#f6d18d;border-color:rgba(246,199,121,.12); }
-.pill-good { background:rgba(97,223,172,.12);color:#7be9bc;border-color:rgba(97,223,172,.12); }
-div.stButton>button,div.stFormSubmitButton>button {
-  background:linear-gradient(100deg,#58dfd2,#68aef4 75%,#9b8af2);
-  color:#071421;border:0;border-radius:11px;font-weight:700;padding:.64rem 1rem;
-  box-shadow:0 8px 22px rgba(62,184,207,.17);transition:all .18s ease;
-}
-div.stButton>button:hover,div.stFormSubmitButton>button:hover {
-  color:#071421;border:0;filter:brightness(1.08);transform:translateY(-1px);
-  box-shadow:0 12px 26px rgba(62,184,207,.24);
-}
-.stTabs [data-baseweb="tab-list"] {
-  gap:7px;background:rgba(12,24,40,.88);border:1px solid var(--line);
-  padding:7px;border-radius:15px;
-}
-.stTabs [data-baseweb="tab"] { height:44px;border-radius:10px;color:#9fb2c9;padding:0 18px; }
-.stTabs [aria-selected="true"] { background:linear-gradient(100deg,rgba(57,173,181,.2),rgba(108,133,220,.19));color:#8cf0e7!important; }
-[data-testid="stMetric"] { background:linear-gradient(145deg,#14243a,#101d30);border:1px solid var(--line);border-radius:16px;padding:15px 17px; }
-[data-testid="stMetricLabel"] { color:#9aadc3!important; }
-[data-testid="stMetricValue"] { color:#f0f6ff!important; }
-div[data-testid="stExpander"] { background:#101e30;border:1px solid var(--line);border-radius:13px; }
-hr { border-color:var(--line); }
-.stRadio label { color:#dce8f5!important; }
-[data-testid="stAlert"] { border-radius:13px; }
-footer { visibility:hidden; }
 </style>
-""", unsafe_allow_html=True)
+"""
 
-# --------------------------- SESSION STATE ----------------------------
-defaults = {
-    "student_id": "STU001",
-    "student_name": "Student",
-    "assignment": None,
-    "assignment_id": None,
-    "evaluation": None,
-    "adaptive_plan": None,
-    "last_performance": None,
-    "last_learning_plan": None,
-    "history": None,
-}
-for key, value in defaults.items():
-    if key not in st.session_state:
-        st.session_state[key] = value
+st.markdown(STYLES, unsafe_allow_html=True)
 
 
+def render_html(markup):
+    """Render trusted HTML. Lines are dedented so Markdown never treats them as code."""
+    st.markdown("\n".join(line.strip() for line in markup.splitlines()), unsafe_allow_html=True)
 
-def api_request(method, endpoint, **kwargs):
+
+def esc(value):
+    return html.escape(str(value if value is not None else ""))
+
+
+def md_escape(text):
+    """Escape characters that Streamlit widget labels would treat as Markdown."""
+    text = str(text)
+    # Includes - = . and quotes so "-->", "=>" and quotes are not turned into typographic symbols.
+    for char in "\\`*_{}[]<>()#+!|$~-=.'\"":
+        text = text.replace(char, "\\" + char)
+    return text
+
+
+# ============================================================ BACKEND =====
+
+try:
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from pymongo.errors import PyMongoError
+
+    from backend.app.api import routes as api
+    from backend.app.core.config import COURSE_CATALOG, settings
+    from backend.app.database.mongodb import check_database_connection, ensure_indexes
+    from backend.app.models.schemas import (
+        AssessmentSubmission,
+        AssignmentSubmissionRequest,
+        LoginRequest,
+        RegisterRequest,
+    )
+    from backend.app.services.knowledge_base import ensure_knowledge_base
+except Exception as startup_error:
+    render_html(f"""
+    <div class="eyebrow">Configuration needed</div>
+    <div class="page-title">LearnPath could not start</div>
+    <p class="page-lede">The backend failed to load. Check that <span class="mono">MONGODB_URL</span>
+    is set in <span class="mono">.env</span> or Streamlit secrets and that dependencies are installed.</p>
+    """)
+    st.code(str(startup_error))
+    st.stop()
+
+
+@st.cache_resource(show_spinner="Preparing course knowledge base…")
+def initialise_backend():
+    chunks, _ = ensure_knowledge_base()
+    ensure_indexes()
+    return chunks
+
+
+initialise_backend()
+
+
+def call(function, *args, **kwargs):
+    """Run a backend operation and show a friendly message instead of a traceback."""
     try:
-        payload = kwargs.get("json", {})
-
-        if method == "POST" and endpoint == "/agents/run":
-            submission = AssessmentSubmission(**payload)
-            return backend_routes.run_learning_agents(submission)
-
-        if method == "POST" and endpoint == "/assignment/submit":
-            request = backend_routes.AssignmentSubmissionRequest(**payload)
-            return backend_routes.submit_assignment(request)
-
-        if method == "POST" and endpoint.startswith("/assignment/adapt/"):
-            assignment_id = endpoint.rsplit("/", 1)[-1]
-            return backend_routes.adapt_after_assignment(assignment_id)
-
-        if method == "POST" and endpoint.startswith("/students/") and endpoint.endswith("/next-assignment"):
-            student_id = endpoint.split("/")[2]
-            return backend_routes.generate_next_assignment(student_id)
-
-        if method == "GET" and endpoint.startswith("/students/") and endpoint.endswith("/history"):
-            student_id = endpoint.split("/")[2]
-            return backend_routes.get_student_history(student_id)
-
-        st.error(f"Unsupported backend request: {method} {endpoint}")
-        return None
-
+        return function(*args, **kwargs)
+    except HTTPException as error:
+        st.error(error.detail)
+    except ValidationError as error:
+        first = error.errors()[0]
+        field = ".".join(str(part) for part in first.get("loc", []))
+        st.error(f"{field.replace('_', ' ').capitalize()}: {first.get('msg', 'invalid value')}")
+    except PyMongoError:
+        st.error("We couldn't reach the database. Please try again in a moment.")
     except Exception as error:
-        st.error(f"Backend operation failed: {error}")
-        return None
+        st.error(f"Something went wrong: {error}")
+    return None
 
 
+# ======================================================== SESSION STATE ===
 
-def card(label, value, foot="", accent=""):
-    st.markdown(
-        f"""<div class="panel">
-        <div class="panel-label">{label}</div>
-        <div class="panel-value" style="color:{accent or '#edf5ff'}">{value}</div>
-        <div class="panel-foot">{foot}</div></div>""",
-        unsafe_allow_html=True,
+DEFAULTS = {
+    "user": None,          # {"student_id", "name", ...}
+    "course_id": None,
+    "stage": "auth",       # auth -> catalog -> diagnostic -> workspace
+    "course_state": None,  # cached result of get_course_state
+    "flash": None,
+}
+for key, value in DEFAULTS.items():
+    st.session_state.setdefault(key, value)
+
+
+def flash(message, icon=":material/check_circle:"):
+    st.session_state.flash = (message, icon)
+
+
+def go(stage):
+    st.session_state.stage = stage
+    st.rerun()
+
+
+def sign_out():
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
+    st.rerun()
+
+
+def load_course_state():
+    user = st.session_state.user
+    state = call(api.get_course_state, user["student_id"], st.session_state.course_id)
+    st.session_state.course_state = state
+    return state
+
+
+def open_course(course_id):
+    st.session_state.course_id = course_id
+    state = load_course_state()
+    if state is None:
+        return
+    go("diagnostic" if state.get("is_new") else "workspace")
+
+
+if st.session_state.flash:
+    message, icon = st.session_state.flash
+    st.toast(message, icon=icon)
+    st.session_state.flash = None
+
+
+# ============================================================ HELPERS =====
+
+def initials(name):
+    parts = [part for part in str(name).split() if part]
+    return "".join(part[0] for part in parts[:2]).upper() or "S"
+
+
+def score_color(score):
+    if score is None:
+        return "var(--line-2)"
+    if score < settings.WEAK_SCORE_THRESHOLD:
+        return "#C9861A"
+    if score < settings.STRONG_SCORE_THRESHOLD:
+        return "#5B7BAA"
+    return "#2E7D6B"
+
+
+def fmt_score(score):
+    if score is None:
+        return "—"
+    return f"{score:.0f}%"
+
+
+def tile(label, value, foot=""):
+    render_html(f"""
+    <div class="tile"><div class="tile-label">{esc(label)}</div>
+    <div class="tile-value">{esc(value)}</div><div class="tile-foot">{esc(foot)}</div></div>
+    """)
+
+
+def wordmark(sub=True):
+    render_html(f"""
+    <div class="wordmark"><span class="mark">◆</span>LearnPath</div>
+    {'<div class="wordmark-sub">Adaptive learning studio</div>' if sub else ''}
+    """)
+
+
+def app_footer():
+    render_html(f"""
+    <div class="app-foot"><span>LearnPath · Adaptive Learning Agent</span>
+    <span>Version {APP_VERSION} · {datetime.now().year}</span></div>
+    """)
+
+
+def current_path(state):
+    adaptive = (state or {}).get("adaptive_plan") or {}
+    if adaptive.get("updated_learning_path"):
+        return adaptive["updated_learning_path"]
+    return ((state or {}).get("learning_plan") or {}).get("learning_path", [])
+
+
+def render_sidebar():
+    user = st.session_state.user
+    course = COURSE_CATALOG.get(st.session_state.course_id or "")
+
+    with st.sidebar:
+        wordmark()
+
+        render_html('<div class="side-label">Signed in as</div>')
+        render_html(f"""
+        <div class="profile"><div class="avatar">{esc(initials(user['name']))}</div>
+        <div><div class="profile-name">{esc(user['name'])}</div>
+        <div class="profile-id mono">{esc(user['student_id'])}</div></div></div>
+        """)
+
+        if course and st.session_state.stage in ("workspace", "diagnostic"):
+            render_html('<div class="side-label">Current course</div>')
+            render_html(f"""
+            <div class="side-course"><div class="code">{esc(course['code'])}</div>
+            <div class="title">{esc(course['title'])}</div></div>
+            """)
+
+        render_html('<div class="side-label">Navigate</div>')
+        if st.button("All courses", width="stretch", key="nav_catalog",
+                     type="primary" if st.session_state.stage == "catalog" else "secondary"):
+            st.session_state.course_id = None
+            st.session_state.course_state = None
+            go("catalog")
+        if st.button("Sign out", width="stretch", key="nav_signout"):
+            sign_out()
+
+        connected = check_database_connection()
+        dot = "#2E7D6B" if connected else "#B42318"
+        label = "All systems operational" if connected else "Database unavailable"
+        render_html(f"""
+        <div class="side-foot"><span class="status-dot" style="background:{dot}"></span>{label}<br>
+        <b>LearnPath</b> · Adaptive Learning Agent<br>Version {APP_VERSION}</div>
+        """)
+
+
+# ============================================================== AUTH ======
+
+def render_auth():
+    # The sign-in screen is a focused, single-purpose page: no sidebar.
+    render_html("""<style>
+    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display:none !important; }
+    [data-testid="stMainBlockContainer"], .block-container { max-width:1080px; padding-top:3rem; }
+    </style>""")
+
+    course_items = "".join(
+        f"<li><span>0{i}</span>{esc(course['title'])}</li>"
+        for i, course in enumerate(COURSE_CATALOG.values(), 1)
     )
 
+    left, gap, right = st.columns([1.1, 0.08, 0.9])
 
-def render_learning_path(path):
-    if not path:
-        st.info("Your personalized curriculum will appear here after assessment.")
+    with left:
+        render_html(f"""
+        <div class="brand-panel">
+          <div class="wordmark"><span class="mark">◆</span>LearnPath</div>
+          <h1>Learning that adjusts to what you already know.</h1>
+          <p>A short placement check sets your starting point. Specialised agents then plan your
+          path, retrieve course material, set practice and adapt after every attempt.</p>
+          <ul class="brand-list">{course_items}</ul>
+          <div class="brand-foot">Five courses · Placement check · Adaptive practice</div>
+        </div>
+        """)
+
+    with right:
+        render_html("""
+        <div class="auth-head"><div class="eyebrow">Student portal</div>
+        <div class="page-title">Sign in to continue</div>
+        <p class="page-lede">Use your student ID and password. New here? Create an account in seconds.</p></div>
+        """)
+
+        sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
+
+        with sign_in_tab:
+            with st.form("sign_in", border=False):
+                student_id = st.text_input("Student ID", placeholder="e.g. STU001")
+                password = st.text_input("Password", type="password")
+                submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+
+            if submitted:
+                if not student_id.strip() or not password:
+                    st.error("Enter your student ID and password.")
+                else:
+                    result = call(lambda: api.login_student(LoginRequest(student_id=student_id, password=password)))
+                    if result:
+                        st.session_state.user = result["student"]
+                        flash(f"Welcome back, {result['student']['name']}")
+                        go("catalog")
+
+        with register_tab:
+            with st.form("register", border=False):
+                new_id = st.text_input("Student ID", placeholder="Choose an ID, e.g. STU204", key="reg_id")
+                name = st.text_input("Full name", key="reg_name")
+                new_password = st.text_input("Password", type="password", help="At least 6 characters.", key="reg_pw")
+                confirm = st.text_input("Confirm password", type="password", key="reg_pw2")
+                created = st.form_submit_button("Create account", type="primary", width="stretch")
+
+            if created:
+                if new_password != confirm:
+                    st.error("Passwords do not match.")
+                elif len(new_password) < 6:
+                    st.error("Password must be at least 6 characters.")
+                else:
+                    result = call(lambda: api.register_student(RegisterRequest(
+                        student_id=new_id.strip(), name=name.strip(), password=new_password)))
+                    if result:
+                        st.session_state.user = result["student"]
+                        flash("Account created. Choose your first course.")
+                        go("catalog")
+
+        render_html('<div class="legal">Your progress is saved to your student ID and restored whenever you sign in.</div>')
+
+
+# =========================================================== CATALOG ======
+
+def render_catalog():
+    user = st.session_state.user
+    overview = call(api.get_course_overview, user["student_id"]) or {"courses": {}}
+    statuses = overview["courses"]
+    started = sum(1 for item in statuses.values() if item.get("status") == "in_progress")
+
+    first_name = esc(user["name"].split()[0]) if user["name"].split() else "there"
+    lede = (
+        "Pick up where you left off, or start something new. Each course begins with a short placement check."
+        if started else
+        "Choose a course to begin. A five-question placement check will set your starting level."
+    )
+    render_html(f"""
+    <div class="eyebrow">Course catalog</div>
+    <div class="page-title">{'Welcome back' if started else 'Welcome'}, {first_name}</div>
+    <p class="page-lede">{lede}</p>
+    """)
+    st.write("")
+
+    courses = list(COURSE_CATALOG.values())
+    for row_start in range(0, len(courses), 3):
+        columns = st.columns(3, gap="medium")
+        for column, course in zip(columns, courses[row_start:row_start + 3]):
+            info = statuses.get(course["id"], {"status": "new"})
+            in_progress = info.get("status") == "in_progress"
+            chips = "".join(f"<span>{esc(topic)}</span>" for topic in course["topics"])
+
+            if in_progress:
+                status_html = (
+                    f'<span class="pill pill-low">In progress</span>'
+                    f'<span>Latest score <b>{fmt_score(info.get("latest_score"))}</b></span>'
+                )
+            else:
+                status_html = '<span class="pill">New</span><span>Starts with a 5-question check</span>'
+
+            with column:
+                with st.container(key=f"card_{course['id']}"):
+                    render_html(f"""
+                    <div class="course-code">{esc(course['code'])} · {esc(course['level'])}</div>
+                    <div class="course-title">{esc(course['title'])}</div>
+                    <p class="course-tagline">{esc(course['tagline'])}</p>
+                    <div class="course-meta">{esc(course['duration'])} · {len(course['topics'])} topics</div>
+                    <div class="topic-chips">{chips}</div>
+                    <div class="course-status">{status_html}</div>
+                    """)
+                    if st.button(
+                        "Continue course" if in_progress else "Start course",
+                        key=f"open_{course['id']}",
+                        type="primary" if in_progress else "secondary",
+                        width="stretch",
+                    ):
+                        open_course(course["id"])
+        st.write("")
+
+
+# ======================================================== DIAGNOSTIC ======
+
+AGENTS = [
+    ("Performance analyzer", "Scores each topic and finds gaps"),
+    ("Knowledge retrieval", "Pulls matching course material"),
+    ("Curriculum planner", "Orders topics by priority"),
+    ("Assignment generator", "Sets practice at the right level"),
+    ("Evaluation agent", "Grades your submitted work"),
+    ("Adaptive engine", "Re-plans from your results"),
+]
+
+
+def render_diagnostic():
+    user = st.session_state.user
+    course_id = st.session_state.course_id
+    course = COURSE_CATALOG[course_id]
+    diagnostic = call(api.get_diagnostic, course_id)
+    if not diagnostic:
         return
-    for item in path:
-        topic = item.get("topic", "Topic")
+
+    questions = diagnostic["questions"]
+    returning = not (st.session_state.course_state or {}).get("is_new", True)
+
+    render_html(f"""
+    <div class="eyebrow">{esc(course['code'])} · Placement check</div>
+    <div class="page-title">{'Retake your placement check' if returning else 'Before you begin'}</div>
+    <p class="page-lede">Answer {len(questions)} short questions, one per topic in <b>{esc(course['title'])}</b>.
+    There is no pass mark: your answers tell the agents where to start you, which topics to prioritise
+    and how difficult your first practice set should be.</p>
+    """)
+    st.write("")
+
+    with st.form("diagnostic"):
+        selections = {}
+        for number, question in enumerate(questions, 1):
+            render_html(f"""
+            <div class="question-meta">{esc(question['topic'])}</div>
+            <div class="question"><span class="qnum">{number:02d}</span>{esc(question['question'])}</div>
+            """)
+            selections[question["question_id"]] = st.radio(
+                f"Answer for question {number}",
+                question["options"],
+                index=None,
+                format_func=md_escape,
+                key=f"diag_{course_id}_{question['question_id']}",
+                label_visibility="collapsed",
+            )
+            if number < len(questions):
+                st.divider()
+        submitted = st.form_submit_button("Submit and build my plan", type="primary", width="stretch")
+
+    if returning and st.button("Cancel and return to course", key="cancel_diag"):
+        go("workspace")
+
+    if not submitted:
+        return
+
+    unanswered = [n for n, q in enumerate(questions, 1) if selections[q["question_id"]] is None]
+    if unanswered:
+        st.warning(f"Please answer every question. Missing: {', '.join(str(n) for n in unanswered)}.")
+        return
+
+    payload = call(
+        AssessmentSubmission,
+        student_id=user["student_id"],
+        student_name=user["name"],
+        course_id=course_id,
+        answers=[
+            {
+                "question_id": q["question_id"],
+                "topic": q["topic"],
+                "difficulty": q["difficulty"],
+                "answer": selections[q["question_id"]],
+                "correct_answer": "",  # graded server-side against the answer key
+            }
+            for q in questions
+        ],
+    )
+    if payload is None:
+        return
+
+    with st.status("Running the learning agents…", expanded=True) as status:
+        for name, description in AGENTS[:4]:
+            st.write(f"**{name}** — {description}")
+        result = call(api.run_learning_agents, payload)
+        if not result:
+            status.update(label="The agents could not finish", state="error")
+            return
+        status.update(label="Your learning plan is ready", state="complete")
+
+    load_course_state()
+    flash(f"Placement score {fmt_score(result['performance']['overall_score'])}. Your plan is ready.")
+    go("workspace")
+
+
+# ========================================================= WORKSPACE ======
+
+def render_pipeline(state):
+    placement_done = bool(state.get("performance"))
+    evaluated = bool(state.get("evaluation") or state.get("adaptive_plan"))
+    cards = []
+    for index, (name, description) in enumerate(AGENTS, 1):
+        done = placement_done if index <= 4 else evaluated
+        css = "done" if done else "waiting"
+        step = f"Step {index} · {'Done' if done else 'Waiting'}"
+        cards.append(
+            f'<div class="agent {css}"><div class="step">{step}</div>'
+            f'<div class="name">{esc(name)}</div><div class="desc">{esc(description)}</div></div>'
+        )
+    render_html(f'<div class="pipeline">{"".join(cards)}</div>')
+
+
+def render_mastery(rows):
+    if not rows:
+        st.caption("Topic scores appear after your placement check.")
+        return
+    items = []
+    for row in rows:
+        score = row.get("score", 0) or 0
+        items.append(
+            f'<div class="mastery-row"><div class="mastery-name">{esc(row.get("topic"))}</div>'
+            f'<div class="mastery-track"><div class="mastery-fill" style="width:{max(score, 2):.0f}%;'
+            f'background:{score_color(score)}"></div></div>'
+            f'<div class="mastery-val">{fmt_score(score)}</div></div>'
+        )
+    render_html(f'<div class="tile">{"".join(items)}</div>')
+
+
+def render_learning_path(path, show_material=True):
+    if not path:
+        st.info("Your personalised learning path will appear here after the placement check.")
+        return
+
+    for index, item in enumerate(path, 1):
         priority = item.get("priority", "Medium")
         difficulty = item.get("recommended_difficulty", "medium")
-        action = item.get("recommended_action", "Continue practicing this topic.")
-        material = item.get("study_material", [])
-        pill_class = "pill-warn" if priority.lower() == "high" else (
-            "pill-good" if priority.lower() == "low" else ""
-        )
-        st.markdown(
-            f"""<div class="topic-card">
-            <div class="topic-name">{topic}</div>
-            <div style="margin-top:9px">
-              <span class="pill {pill_class}">{priority} priority</span>
-              <span class="pill">{difficulty.title()} level</span>
+        render_html(f"""
+        <div class="path-item">
+          <div class="path-index">{index}</div>
+          <div>
+            <div class="path-topic">{esc(item.get('topic'))}</div>
+            <div style="margin-top:.4rem">
+              <span class="pill pill-{esc(priority.lower())}">{esc(priority)} priority</span>
+              <span class="pill">{esc(difficulty.title())} practice</span>
             </div>
-            <div class="topic-meta">{action}</div>
-            </div>""",
-            unsafe_allow_html=True,
-        )
-        if material:
-            with st.expander(f"Study material · {topic}"):
+            <div class="path-action">{esc(item.get('recommended_action', ''))}</div>
+          </div>
+          <div class="path-score">{fmt_score(item.get('score'))}<small>last score</small></div>
+        </div>
+        """)
+        material = item.get("study_material") or []
+        if show_material and material:
+            with st.expander(f"Study notes · {item.get('topic')}"):
                 for chunk in material:
-                    st.markdown(chunk)
+                    st.text(chunk)
 
 
-def render_assignment(assignment):
-    questions = assignment.get("questions", []) if assignment else []
-    if not questions:
-        st.info("Complete the diagnostic assessment to unlock your first assignment.")
+def render_overview(state, course):
+    performance = state.get("performance") or {}
+    evaluation = state.get("evaluation") or {}
+    path = current_path(state)
+    focus = [item["topic"] for item in path if item.get("priority") == "High"]
+    history = call(api.get_student_history, st.session_state.user["student_id"], course["id"]) or {}
+    completed = sum(1 for r in history.get("assessment_history", []) if r.get("type") == "assignment" or r.get("evaluation"))
+
+    c1, c2, c3, c4 = st.columns(4, gap="small")
+    with c1:
+        tile("Placement score", fmt_score(performance.get("overall_score")), "From your placement check")
+    with c2:
+        tile("Latest assignment", fmt_score(evaluation.get("score")) if evaluation else "—",
+             f"{evaluation.get('correct_answers', 0)} of {evaluation.get('total_questions', 0)} correct" if evaluation else "Not submitted yet")
+    with c3:
+        tile("Focus topics", str(len(focus)), ", ".join(focus[:2]) + ("…" if len(focus) > 2 else "") if focus else "No high-priority gaps")
+    with c4:
+        tile("Assignments completed", str(completed), "Across this course")
+
+    left, right = st.columns([1.35, 1], gap="large")
+    with left:
+        render_html('<div class="section-title">Topic mastery</div><p class="section-note">Latest score for each topic, from your most recent assessment.</p>')
+        rows = evaluation.get("topic_feedback") or performance.get("topic_performance") or []
+        render_mastery(rows)
+    with right:
+        render_html('<div class="section-title">Next step</div><p class="section-note">What the agents recommend now.</p>')
+        if state.get("assignment"):
+            count = len(state["assignment"].get("questions", []))
+            render_html(f"""<div class="callout"><div class="callout-title">Your practice set is ready</div>
+            <div class="callout-body">{count} questions matched to your current level. Open the <b>Practice</b> tab to begin.</div></div>""")
+        elif state.get("adaptive_plan"):
+            render_html("""<div class="callout"><div class="callout-title">Your path has been adapted</div>
+            <div class="callout-body">Review the updated priorities, then generate your next practice set from the <b>Practice</b> tab.</div></div>""")
+        else:
+            render_html("""<div class="callout"><div class="callout-title">Review your learning path</div>
+            <div class="callout-body">Study the notes for your high-priority topics first.</div></div>""")
+
+    render_html('<div class="section-title">Agent workflow</div><p class="section-note">Each stage of your plan is handled by a dedicated agent.</p>')
+    render_pipeline(state)
+
+
+def render_practice(state, course):
+    assignment = state.get("assignment")
+    user = st.session_state.user
+
+    if assignment and assignment.get("questions"):
+        questions = assignment["questions"]
+        assignment_id = state["assignment_id"]
+        render_html(f"""
+        <div class="section-title" style="margin-top:.3rem">Practice set</div>
+        <p class="section-note">{len(questions)} questions selected by the assignment generator for your current level.
+        Submit when you are done; the evaluation agent grades it and the adaptive engine updates your path.</p>
+        """)
+        with st.form(f"assignment_{assignment_id}"):
+            answers = {}
+            for number, question in enumerate(questions, 1):
+                render_html(f"""
+                <div class="question-meta">{esc(question.get('topic'))} · {esc(question.get('difficulty', 'medium').title())}</div>
+                <div class="question"><span class="qnum">{number:02d}</span>{esc(question.get('question'))}</div>
+                """)
+                answers[question["question_id"]] = st.radio(
+                    f"Answer for question {number}",
+                    question.get("options", []),
+                    index=None,
+                    format_func=md_escape,
+                    key=f"answer_{assignment_id}_{question['question_id']}",
+                    label_visibility="collapsed",
+                )
+                if number < len(questions):
+                    st.divider()
+            submitted = st.form_submit_button("Submit practice set", type="primary", width="stretch")
+
+        if submitted:
+            if any(value is None for value in answers.values()):
+                st.warning("Please answer every question before submitting.")
+                return
+            request = call(
+                AssignmentSubmissionRequest,
+                assignment_id=assignment_id,
+                answers=[{"question_id": qid, "answer": answer} for qid, answer in answers.items()],
+            )
+            if request is None:
+                return
+            with st.spinner("Evaluating and adapting your path…"):
+                result = call(api.submit_assignment, request)
+                if not result:
+                    return
+                if not call(api.adapt_after_assignment, assignment_id):
+                    return
+            load_course_state()
+            flash(f"Scored {fmt_score(result['evaluation']['score'])}. Your path has been updated.")
+            st.rerun()
         return
 
-    st.markdown('<div class="section-title">Your personalized assignment</div>', unsafe_allow_html=True)
-    with st.form(f"assignment_{st.session_state.assignment_id}"):
-        answers = {}
-        for i, question in enumerate(questions, 1):
-            st.markdown(f"**{i}. {question.get('question', 'Question')}**")
-            st.caption(
-                f"{question.get('topic', 'Topic')}  ·  "
-                f"{question.get('difficulty', 'medium').title()} difficulty"
-            )
-            answers[question["question_id"]] = st.radio(
-                "Choose one answer",
-                question.get("options", []),
-                index=None,
-                key=f"answer_{st.session_state.assignment_id}_{question['question_id']}",
-            )
-            st.divider()
-        submitted = st.form_submit_button("Submit assignment", use_container_width=True)
+    evaluation = state.get("evaluation")
+    if not evaluation:
+        st.info("Complete the placement check to unlock your first practice set.")
+        return
 
-    if submitted:
-        if any(value is None for value in answers.values()):
-            st.warning("Please answer every question before submitting.")
-            return
-        result = api_request(
-            "POST",
-            "/assignment/submit",
-            json={
-                "assignment_id": st.session_state.assignment_id,
-                "answers": [
-                    {"question_id": qid, "answer": answer}
-                    for qid, answer in answers.items()
-                ],
-            },
+    render_html('<div class="section-title" style="margin-top:.3rem">Latest results</div>')
+    c1, c2, c3 = st.columns(3, gap="small")
+    with c1:
+        tile("Score", fmt_score(evaluation.get("score")))
+    with c2:
+        tile("Correct answers", f"{evaluation.get('correct_answers', 0)} / {evaluation.get('total_questions', 0)}")
+    with c3:
+        weakest = min(evaluation.get("topic_feedback", []), key=lambda r: r.get("score", 0), default=None)
+        tile("Needs most work", weakest["topic"] if weakest and weakest.get("score", 0) < 100 else "None", "Lowest-scoring topic")
+
+    render_html('<div class="section-title">Answer review</div>')
+    for item in evaluation.get("results", []):
+        correct = item.get("is_correct")
+        verdict = '<span class="pill pill-good">Correct</span>' if correct else '<span class="pill pill-bad">Incorrect</span>'
+        answer_line = (
+            f"Your answer: <b>{esc(item.get('submitted_answer'))}</b>"
+            if correct else
+            f"Your answer: {esc(item.get('submitted_answer'))} · Correct answer: <b>{esc(item.get('correct_answer'))}</b>"
         )
+        render_html(f"""
+        <div class="review {'' if correct else 'wrong'}">
+          <div class="q">{verdict} {esc(item.get('question') or item.get('topic'))}</div>
+          <div class="a">{answer_line}</div>
+          <div class="e">{esc(item.get('explanation', ''))}</div>
+        </div>
+        """)
+
+    st.write("")
+    if st.button("Generate my next practice set", type="primary", width="stretch", key="next_assignment"):
+        with st.spinner("Generating questions from your adapted path…"):
+            result = call(api.generate_next_assignment, user["student_id"], course["id"])
         if result:
-            st.session_state.evaluation = result.get("evaluation")
-            adaptation = api_request(
-                "POST", f"/assignment/adapt/{st.session_state.assignment_id}"
-            )
-            if adaptation:
-                st.session_state.adaptive_plan = adaptation.get("adaptive_plan")
-                st.success("Assignment evaluated. Your learning path has been adapted.")
-                st.rerun()
-
-
-# ------------------------------- SIDEBAR ------------------------------
-with st.sidebar:
-    st.markdown('<div class="eyebrow">LEARN · ADAPT · GROW</div>', unsafe_allow_html=True)
-    st.markdown("## ✦ LearnPath <span style=\"color:#59e1d5\">AI</span>", unsafe_allow_html=True)
-    st.caption("Your personal adaptive learning companion")
-    st.divider()
-    st.markdown("### Student profile")
-    st.session_state.student_id = st.text_input("Student ID", st.session_state.student_id)
-    st.session_state.student_name = st.text_input("Your name", st.session_state.student_name)
-    st.divider()
-    st.markdown("**Current course**")
-    st.markdown("🐍 Python Programming")
-    st.caption("5 learning topics")
-    st.markdown("Variables · Loops · Functions · Lists · OOP")
-    st.divider()
-    if st.button("↻ Refresh backend status", use_container_width=True):
-        st.rerun()
-    try:
-        
-        if check_database_connection():
-            st.success("Database connected")
-        else:
-            st.warning("Database connection failed")
-    except Exception as error:
-        st.warning(f"Database unavailable: {error}")
-        st.caption("Adaptive Learning Agent · ESE MVP")
-
-
-# ------------------------------- HEADER --------------------------------
-st.markdown(
-    f"""<div class="hero">
-      <div class="eyebrow">YOUR PERSONAL LEARNING SPACE</div>
-      <h1>Welcome back, {st.session_state.student_name} ✨</h1>
-      <p>Your learning journey, thoughtfully personalized. Discover what you know, focus on what matters, and grow one concept at a time.</p>
-      <div class="hero-chip">✦ &nbsp; AI-powered · Personalized · Adaptive</div>
-    </div>""",
-    unsafe_allow_html=True,
-)
-
-tab_dashboard, tab_assessment, tab_practice, tab_progress = st.tabs(
-    ["⌂  Dashboard", "◎  Assessment", "▤  Practice", "↗  My progress"]
-)
-
-# -------------------------------- DASHBOARD ----------------------------
-with tab_dashboard:
-    performance = st.session_state.last_performance or {}
-    overall = performance.get("overall_score")
-    weak_topics = performance.get("weak_topics", [])
-    topic_rows = performance.get("topic_performance", [])
-    score_text = f"{overall}%" if overall is not None else "—"
-    assessment_count = (
-        st.session_state.history.get("assessment_count", 0)
-        if st.session_state.history else 0
-    )
-
-    st.markdown('<div class="section-title">Your learning at a glance</div><div class="section-subtitle">A quick snapshot of your progress and next steps.</div>', unsafe_allow_html=True)
-    c1, c2, c3, c4 = st.columns(4)
-    with c1: card("OVERALL PERFORMANCE", score_text, "Latest diagnostic score", "#55dcd4")
-    with c2: card("KNOWLEDGE GAPS", str(len(weak_topics)) if overall is not None else "—", "Topics that need attention", "#f3bd65")
-    with c3: card("ASSESSMENTS", str(assessment_count) if st.session_state.history else "—", "Recorded in your history", "#68aaff")
-    with c4: card("COURSE TOPICS", "05", "Python fundamentals", "#50d6a3")
-
-    left, right = st.columns([1.55, 1])
-    with left:
-        st.markdown('<div class="section-title">Topic performance</div>', unsafe_allow_html=True)
-        if topic_rows:
-            chart_data = pd.DataFrame(
-                [{"Topic": item.get("topic", ""), "Score": item.get("score", 0)}
-                 for item in topic_rows]
-            ).set_index("Topic")
-            st.bar_chart(chart_data, y="Score", height=280, color="#39c9c7")
-            st.caption("Scores are based on your latest diagnostic assessment.")
-        else:
-            st.markdown('<div class="panel"><div class="panel-label">YOUR PERFORMANCE CHART</div><div class="panel-value">Ready when you are</div><div class="panel-foot">Complete the assessment to see topic-wise results.</div></div>', unsafe_allow_html=True)
-    with right:
-        st.markdown('<div class="section-title">Your learning focus</div>', unsafe_allow_html=True)
-        if weak_topics:
-            for topic in weak_topics:
-                st.markdown(f'<div class="topic-card"><span class="pill pill-warn">Needs focus</span><div class="topic-name" style="margin-top:8px">{topic}</div><div class="topic-meta">Recommended for your next study session</div></div>', unsafe_allow_html=True)
-        elif overall is not None:
-            st.success("No weak topics detected in the latest assessment.")
-        else:
-            st.markdown('<div class="panel"><div class="panel-label">PERSONALIZED INSIGHT</div><div class="panel-value">Find your starting point</div><div class="panel-foot">Take the diagnostic assessment to identify strengths and gaps.</div></div>', unsafe_allow_html=True)
-
-    st.markdown('<div class="section-title">Adaptive curriculum</div>', unsafe_allow_html=True)
-    learning_path = (
-        st.session_state.adaptive_plan.get("updated_learning_path")
-        if st.session_state.adaptive_plan else None
-    )
-    if not learning_path and st.session_state.last_learning_plan:
-        learning_path = st.session_state.last_learning_plan.get("learning_path", [])
-    render_learning_path(learning_path)
-
-    if st.session_state.assignment:
-        st.info("You have an assignment ready. Open the Practice tab to continue.")
-    else:
-        st.caption("Your assignment will be generated after the initial assessment.")
-
-# ------------------------------ ASSESSMENT ----------------------------
-with tab_assessment:
-    st.markdown('<div class="section-title">Find your current level</div>', unsafe_allow_html=True)
-    st.write("Answer these five questions. The system will analyze your performance and build a personalized learning path.")
-    questions = [
-        ("Q1", "Variables", "easy", "Which function checks a variable's data type?", ["type()", "print()", "input()", "len()"], "type()"),
-        ("Q2", "Variables", "easy", "Which data type stores whole numbers?", ["str", "int", "list", "bool"], "int"),
-        ("Q3", "Loops", "medium", "Which loop iterates over a sequence?", ["for", "if", "def", "class"], "for"),
-        ("Q4", "Loops", "medium", "Which loop continues while a condition is true?", ["for", "while", "if", "try"], "while"),
-        ("Q5", "Functions", "easy", "Which keyword defines a function?", ["def", "class", "return", "import"], "def"),
-    ]
-    with st.form("diagnostic_assessment"):
-        selected = {}
-        for qid, topic, difficulty, question, options, correct in questions:
-            st.markdown(f"**{question}**")
-            st.caption(f"{topic} · {difficulty.title()} difficulty")
-            selected[qid] = st.radio("Select your answer", options, index=None, key=f"initial_{qid}")
-            st.divider()
-        start = st.form_submit_button("Analyze my performance →", use_container_width=True)
-
-    if start:
-        if any(value is None for value in selected.values()):
-            st.warning("Please answer all five questions.")
-        else:
-            payload = {
-                "student_id": st.session_state.student_id,
-                "student_name": st.session_state.student_name,
-                "answers": [
-                    {"question_id": qid, "topic": topic, "difficulty": difficulty,
-                     "answer": selected[qid], "correct_answer": correct}
-                    for qid, topic, difficulty, question, options, correct in questions
-                ],
-            }
-            result = api_request("POST", "/agents/run", json=payload)
-            if result:
-                st.session_state.assignment = result.get("assignment")
-                st.session_state.assignment_id = result.get("assignment_id")
-                st.session_state.last_performance = result.get("performance")
-                st.session_state.last_learning_plan = result.get("learning_plan")
-                st.session_state.evaluation = None
-                st.session_state.adaptive_plan = None
-                st.success("Your personalized learning path is ready!")
-                p = result.get("performance", {})
-                a, b = st.columns(2)
-                with a: st.metric("Overall score", f"{p.get('overall_score', 0)}%")
-                with b: st.metric("Knowledge gaps", len(p.get("weak_topics", [])))
-                st.markdown('<div class="section-title">Your adaptive learning path</div>', unsafe_allow_html=True)
-                plan = result.get("learning_plan", {}).get("learning_path", [])
-                render_learning_path(plan)
-                st.info("Your personalized assignment is ready in the Practice tab.")
-
-# -------------------------------- PRACTICE ----------------------------
-with tab_practice:
-    st.markdown('<div class="section-title">Your learning workspace</div>', unsafe_allow_html=True)
-    render_assignment(st.session_state.assignment)
-
-    if st.session_state.evaluation:
-        evaluation = st.session_state.evaluation
-        st.divider()
-        st.markdown('<div class="section-title">Assignment results</div>', unsafe_allow_html=True)
-        a, b = st.columns(2)
-        with a: st.metric("Your score", f"{evaluation.get('score', 0)}%")
-        with b: st.metric("Correct answers", f"{evaluation.get('correct_answers', 0)} / {evaluation.get('total_questions', 0)}")
-        for item in evaluation.get("results", []):
-            if item.get("is_correct"):
-                st.success(f"{item.get('topic')}: Correct — {item.get('explanation', '')}")
-            else:
-                st.error(f"{item.get('topic')}: Incorrect · Correct answer: {item.get('correct_answer')} · {item.get('explanation', '')}")
-
-    if st.session_state.adaptive_plan:
-        st.divider()
-        st.markdown('<div class="section-title">Your updated learning path</div>', unsafe_allow_html=True)
-        render_learning_path(st.session_state.adaptive_plan.get("updated_learning_path", []))
-        if st.button("Generate next personalized assignment →", use_container_width=True):
-            result = api_request("POST", f"/students/{st.session_state.student_id}/next-assignment")
-            if result:
-                st.session_state.assignment = result.get("assignment")
-                st.session_state.assignment_id = result.get("assignment_id")
-                st.session_state.evaluation = None
-                st.session_state.adaptive_plan = None
-                st.rerun()
-
-# -------------------------------- PROGRESS -----------------------------
-with tab_progress:
-    st.markdown('<div class="section-title">Your learning history</div>', unsafe_allow_html=True)
-    if st.button("Load my progress", use_container_width=True):
-        history = api_request("GET", f"/students/{st.session_state.student_id}/history")
-        if history:
-            st.session_state.history = history
+            load_course_state()
+            flash("A new practice set is ready.")
             st.rerun()
 
-    history = st.session_state.history
-    if history:
-        st.metric("Recorded assessments", history.get("assessment_count", 0))
-        for index, record in enumerate(history.get("assessment_history", []), 1):
-            with st.expander(f"Assessment {index}"):
-                if record.get("performance"):
-                    st.markdown("**Initial assessment**")
-                    st.json(record["performance"])
-                if record.get("evaluation"):
-                    st.markdown("**Assignment evaluation**")
-                    st.json(record["evaluation"])
-        if history.get("current_progress"):
-            st.markdown('<div class="section-title">Current progress</div>', unsafe_allow_html=True)
-            st.json(history["current_progress"])
-    else:
-        st.markdown('<div class="panel"><div class="panel-label">YOUR LEARNING HISTORY</div><div class="panel-value">Your journey starts here</div><div class="panel-foot">Load your progress or complete an assessment to begin building your history.</div></div>', unsafe_allow_html=True)
 
-st.markdown("<hr><div style='text-align:center;color:#71869d;font-size:.78rem'>ADAPTIVE LEARNING AGENT · PERSONALIZED PYTHON LEARNING</div>", unsafe_allow_html=True)
+def render_progress(course):
+    user = st.session_state.user
+    history = call(api.get_student_history, user["student_id"], course["id"])
+    if not history:
+        return
+
+    records = list(reversed(history.get("assessment_history", [])))  # oldest first
+    rows = []
+    for number, record in enumerate(records, 1):
+        if record.get("evaluation"):
+            kind, score = "Practice set", record["evaluation"].get("score")
+        else:
+            kind, score = "Placement check", (record.get("performance") or {}).get("overall_score")
+        submitted = record.get("submitted_at")
+        rows.append({
+            "Attempt": number,
+            "Date": submitted.strftime("%d %b %Y, %H:%M UTC") if hasattr(submitted, "strftime") else "",
+            "Activity": kind,
+            "Score": score or 0,
+        })
+
+    if not rows:
+        st.info("Your attempts will be listed here.")
+        return
+
+    frame = pd.DataFrame(rows)
+    render_html('<div class="section-title" style="margin-top:.3rem">Score trend</div><p class="section-note">Every placement check and practice set in this course.</p>')
+    chart = (
+        alt.Chart(frame)
+        .mark_line(point=alt.OverlayMarkDef(size=60, filled=True, color="#1E5B4F"), color="#1E5B4F", strokeWidth=2)
+        .encode(
+            x=alt.X("Attempt:O", title="Attempt", axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("Score:Q", title="Score (%)", scale=alt.Scale(domain=[0, 100])),
+            tooltip=["Attempt", "Activity", "Date", alt.Tooltip("Score:Q", format=".0f")],
+        )
+        .properties(height=240)
+        .configure_axis(grid=True, gridColor="#ECEAE4", domainColor="#D6D2C8", labelColor="#737985", titleColor="#737985")
+        .configure_view(strokeWidth=0)
+    )
+    st.altair_chart(chart, width="stretch")
+
+    render_html('<div class="section-title">Attempt history</div>')
+    st.dataframe(
+        frame.iloc[::-1],
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Attempt": st.column_config.NumberColumn(width="small"),
+            "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f%%"),
+        },
+    )
+
+    render_html('<div class="section-title">Reset your starting point</div><p class="section-note">Retaking the placement check rebuilds your learning path from scratch. Your history is kept.</p>')
+    if st.button("Retake placement check", key="retake"):
+        go("diagnostic")
+
+
+def render_workspace():
+    course = COURSE_CATALOG[st.session_state.course_id]
+    state = st.session_state.course_state or load_course_state()
+    if not state:
+        return
+    if state.get("is_new"):
+        go("diagnostic")
+
+    render_html(f"""
+    <div class="eyebrow">{esc(course['code'])} · {esc(course['level'])} · {esc(course['duration'])}</div>
+    <div class="page-title">{esc(course['title'])}</div>
+    <p class="page-lede">{esc(course['description'])}</p>
+    """)
+    st.write("")
+
+    overview, path_tab, practice, progress = st.tabs(["Overview", "Learning path", "Practice", "Progress"])
+    with overview:
+        render_overview(state, course)
+    with path_tab:
+        render_html('<div class="section-title" style="margin-top:.3rem">Your learning path</div><p class="section-note">Ordered by priority. Notes are retrieved from the course knowledge base for each topic.</p>')
+        render_learning_path(current_path(state))
+    with practice:
+        render_practice(state, course)
+    with progress:
+        render_progress(course)
+
+
+# ============================================================ ROUTER ======
+
+if not st.session_state.user:
+    st.session_state.stage = "auth"
+
+stage = st.session_state.stage
+
+if stage == "auth":
+    render_auth()
+else:
+    if stage in ("diagnostic", "workspace") and not st.session_state.course_id:
+        stage = st.session_state.stage = "catalog"
+    render_sidebar()
+    if stage == "catalog":
+        render_catalog()
+    elif stage == "diagnostic":
+        render_diagnostic()
+    else:
+        render_workspace()
+    app_footer()

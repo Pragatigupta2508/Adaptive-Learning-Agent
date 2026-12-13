@@ -1,2 +1,18 @@
 [server]
 fileWatcherType = "none"
+
+[client]
+# Hide the developer toolbar (Deploy button, main menu) from learners.
+toolbarMode = "viewer"
+showSidebarNavigation = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#1E5B4F"
+backgroundColor = "#F6F5F1"
+secondaryBackgroundColor = "#EFEDE7"
+textColor = "#15171C"
+font = "sans serif"
