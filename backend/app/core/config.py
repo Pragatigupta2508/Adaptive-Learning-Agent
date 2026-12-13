@@ -1,8 +1,21 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     MONGODB_URL: str
     DATABASE_NAME: str = "adaptive_learning"
+
+    # Milliseconds to wait for MongoDB before reporting it unavailable.
+    MONGODB_TIMEOUT_MS: int = 5000
+
+    # Score thresholds shared by every agent, so "weak" and "strong"
+    # mean the same thing in analysis, planning, evaluation and adaptation.
+    WEAK_SCORE_THRESHOLD: float = 60
+    STRONG_SCORE_THRESHOLD: float = 80
+
+    # Knowledge retrieval
+    RETRIEVAL_RESULTS_PER_TOPIC: int = 2
+    EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -10,4 +23,95 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+
 settings = Settings()
+
+
+# ---------------------------------------------------------------------------
+# Course catalog
+#
+# Every course follows the same structure as the original Python course:
+# five topics, a matching section per topic in
+# data/course_materials/course_catalog.txt, and a question bank in
+# backend/app/agents/assignment_generator.py.
+# ---------------------------------------------------------------------------
+
+DEFAULT_COURSE_ID = "python"
+
+COURSE_CATALOG = {
+    "python": {
+        "id": "python",
+        "title": "Python Programming",
+        "code": "PY 101",
+        "tagline": "Write clear, working Python from first principles.",
+        "description": (
+            "Variables, control flow, functions, lists and object-oriented "
+            "design: the foundation every Python developer relies on."
+        ),
+        "level": "Beginner",
+        "duration": "6 hours",
+        "topics": ["Variables", "Loops", "Functions", "Lists", "OOP"],
+    },
+    "sql": {
+        "id": "sql",
+        "title": "SQL and Relational Databases",
+        "code": "DB 110",
+        "tagline": "Ask precise questions of structured data.",
+        "description": (
+            "Query, filter, join and aggregate relational data, and design "
+            "tables that stay consistent as they grow."
+        ),
+        "level": "Beginner",
+        "duration": "5 hours",
+        "topics": ["Queries", "Filtering", "Joins", "Aggregation", "Database Design"],
+    },
+    "web": {
+        "id": "web",
+        "title": "Web Development Fundamentals",
+        "code": "WEB 120",
+        "tagline": "Understand how a web page is built and delivered.",
+        "description": (
+            "Structure with HTML, style with CSS, add behaviour with "
+            "JavaScript and the DOM, and learn how HTTP moves it all."
+        ),
+        "level": "Beginner",
+        "duration": "6 hours",
+        "topics": ["HTML", "CSS", "JavaScript", "DOM", "HTTP"],
+    },
+    "dsa": {
+        "id": "dsa",
+        "title": "Data Structures and Algorithms",
+        "code": "CS 201",
+        "tagline": "Choose the right structure and reason about cost.",
+        "description": (
+            "Big-O analysis, arrays, stacks, queues, linked lists and the "
+            "classic searching and sorting algorithms."
+        ),
+        "level": "Intermediate",
+        "duration": "8 hours",
+        "topics": ["Complexity", "Arrays", "Stacks and Queues", "Linked Lists", "Sorting and Searching"],
+    },
+    "ml": {
+        "id": "ml",
+        "title": "Machine Learning Foundations",
+        "code": "ML 150",
+        "tagline": "Build intuition for how models learn from data.",
+        "description": (
+            "Prepare data, train supervised models, evaluate them honestly, "
+            "control overfitting and discover structure with clustering."
+        ),
+        "level": "Intermediate",
+        "duration": "7 hours",
+        "topics": ["Data Preparation", "Supervised Learning", "Model Evaluation", "Overfitting", "Clustering"],
+    },
+}
+
+
+def get_course(course_id):
+    """Return a course from the catalog or raise ValueError if it is unknown."""
+    course = COURSE_CATALOG.get(course_id)
+
+    if not course:
+        raise ValueError(f"Unknown course: {course_id}")
+
+    return course
