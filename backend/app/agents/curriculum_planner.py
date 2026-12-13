@@ -1,5 +1,12 @@
+PRIORITY_TO_DIFFICULTY = {
+    "High": "easy",
+    "Medium": "medium",
+    "Low": "hard"
+}
+
 
 def create_learning_path(performance_report, retrieved_context=None):
+    """Curriculum planner agent: turn a performance report into an ordered study plan."""
     weak_topics = performance_report.get("weak_topics", [])
     strong_topics = performance_report.get("strong_topics", [])
     topic_performance = performance_report.get("topic_performance", [])
@@ -40,9 +47,14 @@ def create_learning_path(performance_report, retrieved_context=None):
             "topic": topic_name,
             "score": score,
             "priority": priority,
+            "recommended_difficulty": PRIORITY_TO_DIFFICULTY[priority],
             "recommended_action": action,
             "study_material": relevant_materials
         })
+
+    # Highest-priority topics first, so the plan reads as a study order.
+    priority_order = {"High": 0, "Medium": 1, "Low": 2}
+    learning_path.sort(key=lambda entry: priority_order[entry["priority"]])
 
     return {
         "learning_path": learning_path,
