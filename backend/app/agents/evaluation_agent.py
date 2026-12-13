@@ -1,4 +1,9 @@
+from backend.app.core.config import settings
+from backend.app.services.performance_service import is_correct_answer
+
+
 def evaluate_assignment(submitted_answers, assignment_questions):
+    """Evaluation agent: grade a submitted assignment and summarise it by topic."""
     question_map = {
         q["question_id"]: q
         for q in assignment_questions
@@ -8,15 +13,13 @@ def evaluate_assignment(submitted_answers, assignment_questions):
     topic_stats = {}
 
     for submission in submitted_answers:
-        question = question_map.get(submission["question_id"])
+        question = question_map.get(submission.get("question_id"))
 
         if not question:
             continue
 
-        is_correct = (
-            submission["answer"].strip().lower()
-            == question["correct_answer"].strip().lower()
-        )
+        submitted = submission.get("answer") or ""
+        is_correct = is_correct_answer(submitted, question["correct_answer"])
 
         topic = question["topic"]
 
@@ -33,11 +36,13 @@ def evaluate_assignment(submitted_answers, assignment_questions):
 
         results.append({
             "question_id": submission["question_id"],
+            "question": question.get("question", ""),
             "topic": topic,
-            "submitted_answer": submission["answer"],
+            "difficulty": question.get("difficulty", "medium"),
+            "submitted_answer": submitted,
             "correct_answer": question["correct_answer"],
             "is_correct": is_correct,
-            "explanation": question["explanation"]
+            "explanation": question.get("explanation", "")
         })
 
     total = len(results)
@@ -53,7 +58,7 @@ def evaluate_assignment(submitted_answers, assignment_questions):
             "score": round(score, 2),
             "recommendation": (
                 "Continue to advanced practice"
-                if score >= 80
+                if score >= settings.STRONG_SCORE_THRESHOLD
                 else "Revise this topic and attempt more questions"
             )
         })
