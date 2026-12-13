@@ -22,16 +22,23 @@ Traditional learning platforms often follow a fixed curriculum regardless of a s
 
 Adaptive Learning Agent aims to make learning more personalized by combining multi-agent AI orchestration, Retrieval-Augmented Generation (RAG), and persistent learner progress tracking.
 
-The system currently focuses on **Python Programming**, covering:
+The catalog contains five courses, each with five topics, verified course notes and a 175-question bank:
 
-- Variables
-- Loops
-- Functions
-- Lists
-- Object-Oriented Programming
+| Course | Topics |
+|---|---|
+| Python Programming | Variables, Loops, Functions, Lists, OOP |
+| SQL and Relational Databases | Queries, Filtering, Joins, Aggregation, Database Design |
+| Web Development Fundamentals | HTML, CSS, JavaScript, DOM, HTTP |
+| Data Structures and Algorithms | Complexity, Arrays, Stacks and Queues, Linked Lists, Sorting and Searching |
+| Machine Learning Foundations | Data Preparation, Supervised Learning, Model Evaluation, Overfitting, Clustering |
+
+Courses are defined in `backend/app/core/config.py` (`COURSE_CATALOG`), their notes live in `data/course_materials/course_catalog.txt` (one `COURSE:` section per course), and their questions in `backend/app/agents/assignment_generator.py`.
 
 ## Key Features
 
+- **Student Accounts:** Students sign in with a student ID and password (PBKDF2-hashed); progress is restored on every sign-in.
+- **Course Catalog:** Five courses with per-course progress and status.
+- **Placement Check:** New learners take a short five-question check before a course starts; answers are graded server-side.
 - **Student Assessment:** Evaluates student responses to identify strengths and weaknesses.
 - **Performance Analysis:** Analyzes assessment results and identifies knowledge gaps.
 - **Multi-Agent Workflow:** Coordinates specialized AI components for performance analysis, curriculum planning, and assignment generation.
@@ -198,14 +205,15 @@ The course knowledge base is initialized automatically when required.
 
 ## Application Workflow
 
-1. Open the application.
-2. Enter student details and complete the assessment.
-3. Review the performance analysis.
-4. Explore the personalized learning path.
-5. Generate and attempt the assigned questions.
-6. Submit answers for automated evaluation.
-7. Receive an adapted learning path based on performance.
-8. Visit My Progress to review recorded assessments and learning history.
+1. Open the application and sign in, or create an account with a student ID and password.
+2. Choose one of the five courses from the catalog.
+3. New to the course? Take the five-question placement check (one question per topic).
+4. The agents run: performance analysis, knowledge retrieval, curriculum planning and assignment generation.
+5. Review your topic mastery and personalised learning path, with retrieved study notes per topic.
+6. Attempt the practice set in the **Practice** tab and submit it for evaluation.
+7. The evaluation agent grades it and the adaptive engine re-prioritises your path.
+8. Generate the next practice set (previously seen questions are avoided) and track scores in **Progress**.
+9. Returning to a course resumes exactly where you left off; you can retake the placement check at any time.
 
 ## Deployment
 
@@ -220,6 +228,8 @@ Live application:
 https://adaptive-learning-agent-92peswgasaj3mpjxuxgtiq.streamlit.app/
 
 For deployment, configure `MONGODB_URL` and `DATABASE_NAME` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
+
+The in-app Streamlit chrome (toolbar, Deploy button, menu and footer) is hidden by the app's theme. The "Created by … / Hosted with Streamlit" badge on Community Cloud is drawn by the hosting page outside the app, so it cannot be removed from app code; share the app with `?embed=true` appended to the URL to present it without that badge.
 
 <img width="1905" height="916" alt="Screenshot 2026-12-09 210916" src="https://github.com/user-attachments/assets/5fa063fe-e206-4fa9-baa1-01ab6160b8b5" />
 <img width="1486" height="678" alt="Screenshot 2026-12-09 211004" src="https://github.com/user-attachments/assets/8eb1f541-cf46-4c91-b5c8-e68550e8059f" />
