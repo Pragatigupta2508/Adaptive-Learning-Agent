@@ -1,0 +1,436 @@
+
+ADAPTIVE LEARNING AGENT — VERIFIED COURSE KNOWLEDGE BASE
+
+Each course starts with a COURSE: <id> heading that matches the course id in
+backend/app/core/config.py. Each topic starts with TOPIC <n>: <NAME>.
+
+
+COURSE: python — PYTHON PROGRAMMING
+
+TOPIC 1: VARIABLES AND DATA TYPES
+
+Variables are names used to store references to data values in Python. Python is dynamically typed, so explicit type declarations are not required.
+
+Common built-in data types:
+- int: integer values, such as 10
+- float: decimal values, such as 3.14
+- str: text values, such as "Python"
+- bool: Boolean values, True or False
+- list: ordered, mutable collection
+- tuple: ordered, immutable collection
+- dict: key-value mapping
+- set: unordered collection of unique elements
+
+The type() function returns the type of an object.
+The int(), float(), str() and bool() functions perform type conversions.
+
+TOPIC 2: LOOPS
+
+Loops execute a block of code repeatedly.
+
+A for loop iterates over items in an iterable:
+for number in range(5):
+    print(number)
+
+The range(5) function produces values from 0 to 4.
+
+A while loop repeats as long as its condition is True:
+count = 0
+while count < 5:
+    print(count)
+    count += 1
+
+The break statement terminates the nearest loop.
+The continue statement skips the current iteration and proceeds to the next one.
+
+TOPIC 3: FUNCTIONS
+
+Functions are reusable blocks of code defined using the def keyword.
+
+Example:
+def greet(name):
+    return "Hello " + name
+
+A function can accept parameters and return a result.
+The return statement sends a value back to the caller.
+Parameters are variables in the function definition.
+Arguments are the actual values passed during a function call.
+Python supports default arguments and keyword arguments.
+
+TOPIC 4: LISTS
+
+A list is an ordered, mutable collection in Python.
+
+Example:
+numbers = [10, 20, 30]
+
+Indexing starts at 0.
+numbers[0] returns 10.
+
+Common list operations:
+- append(x): adds an item at the end
+- insert(i, x): inserts an item at a specified position
+- remove(x): removes the first matching item
+- pop(): removes and returns an item
+- sort(): sorts the list in place
+- len(numbers): returns the number of items
+
+Lists support slicing, for example numbers[0:2].
+
+TOPIC 5: OBJECT-ORIENTED PROGRAMMING
+
+Object-oriented programming organizes code using classes and objects.
+
+A class is a blueprint for creating objects.
+An object is an instance of a class.
+The __init__ method initializes an object's attributes.
+The self parameter refers to the current instance.
+
+Example:
+class Student:
+    def __init__(self, name):
+        self.name = name
+
+    def display(self):
+        return self.name
+
+Four important OOP concepts:
+- Encapsulation: bundling data and methods together.
+- Inheritance: creating a class based on another class.
+- Polymorphism: using a common interface with different implementations.
+- Abstraction: exposing essential functionality while hiding implementation details.
+
+
+COURSE: sql — SQL AND RELATIONAL DATABASES
+
+TOPIC 1: QUERIES
+
+SQL (Structured Query Language) is used to read and change data stored in relational databases. Data is organised into tables made of rows and columns.
+
+The SELECT statement retrieves data:
+SELECT name, email FROM students;
+
+SELECT * returns every column of the table.
+The FROM clause names the table to read from.
+SELECT DISTINCT removes duplicate rows from the result.
+AS renames a column or table in the output, for example SELECT name AS student_name.
+LIMIT restricts how many rows are returned, for example LIMIT 5.
+
+A query is logically processed in this order: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY, LIMIT. Understanding this order explains why a column alias defined in SELECT cannot be used in WHERE.
+
+TOPIC 2: FILTERING
+
+The WHERE clause keeps only the rows that satisfy a condition:
+SELECT * FROM students WHERE age >= 18;
+
+Comparison operators: =, <> (not equal), <, >, <=, >=.
+Conditions are combined with AND, OR and NOT.
+IN tests membership in a list: WHERE dept IN ('HR', 'IT').
+BETWEEN tests an inclusive range: WHERE age BETWEEN 18 AND 21 includes 18 and 21.
+LIKE matches text patterns: % matches any sequence of characters and _ matches one character. WHERE name LIKE 'A%' matches names starting with A.
+NULL represents a missing value. Use IS NULL or IS NOT NULL; the expression column = NULL is never true.
+
+ORDER BY sorts the result. ASC (the default) sorts ascending and DESC sorts descending:
+SELECT name, score FROM results ORDER BY score DESC;
+
+TOPIC 3: JOINS
+
+A join combines rows from two tables using a related column, usually a foreign key that references a primary key.
+
+SELECT s.name, e.course_id
+FROM students s
+INNER JOIN enrollments e ON s.id = e.student_id;
+
+The ON clause states the join condition.
+INNER JOIN returns only rows that have a match in both tables.
+LEFT JOIN returns every row from the left table; when there is no match, the right-side columns are NULL.
+RIGHT JOIN is the mirror image of LEFT JOIN.
+FULL OUTER JOIN returns all rows from both tables, matched where possible.
+CROSS JOIN returns every combination of rows; a 3-row table crossed with a 4-row table gives 12 rows.
+A self join joins a table to itself using two aliases, for example matching employees to their managers.
+
+Common mistake: forgetting the join condition, which produces an accidental cross join.
+
+TOPIC 4: AGGREGATION
+
+Aggregate functions summarise many rows into one value:
+- COUNT(*): number of rows
+- COUNT(column): number of non-NULL values in a column
+- SUM(column): total
+- AVG(column): average
+- MIN(column) and MAX(column): smallest and largest values
+
+GROUP BY produces one result row per group:
+SELECT dept, AVG(salary) FROM employees GROUP BY dept;
+
+HAVING filters groups after aggregation, while WHERE filters rows before grouping:
+SELECT dept, COUNT(*) FROM employees GROUP BY dept HAVING COUNT(*) > 5;
+
+Aggregate functions are not allowed in WHERE. Every selected column that is not aggregated must appear in GROUP BY.
+
+TOPIC 5: DATABASE DESIGN
+
+Good design keeps data consistent and avoids duplication.
+
+A primary key uniquely identifies each row and cannot be NULL.
+A foreign key is a column that references the primary key of another table, linking related rows.
+CREATE TABLE defines a table, its columns, data types and constraints:
+CREATE TABLE students (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE
+);
+
+Relationships:
+- One-to-one: one row relates to exactly one row in another table.
+- One-to-many: one customer has many orders.
+- Many-to-many: students take many courses and courses have many students; this is modelled with a junction table such as enrollments.
+
+Normalization reduces redundancy and update anomalies. First normal form (1NF) requires atomic values with no repeating groups. Second and third normal forms remove partial and transitive dependencies.
+
+Transactions follow ACID: Atomicity (all steps succeed or none do), Consistency, Isolation and Durability.
+
+
+COURSE: web — WEB DEVELOPMENT FUNDAMENTALS
+
+TOPIC 1: HTML
+
+HTML (HyperText Markup Language) describes the structure and meaning of a web page using elements written as tags.
+
+A minimal document:
+<!DOCTYPE html>
+<html>
+  <head><title>My page</title></head>
+  <body><h1>Hello</h1></body>
+</html>
+
+Headings run from <h1> (most important) to <h6>.
+<p> marks a paragraph and <a href="https://example.com"> creates a hyperlink.
+<img src="photo.jpg" alt="Description"> embeds an image; the alt text is read by screen readers and shown if the image fails to load.
+Semantic elements such as <header>, <nav>, <main>, <article> and <footer> describe the role of content and improve accessibility.
+
+Forms collect input with <form>, <input>, <select> and <button>. Input types such as email, number and date provide built-in validation. A <label for="id"> associates visible text with an input.
+
+TOPIC 2: CSS
+
+CSS (Cascading Style Sheets) controls the presentation and layout of HTML.
+
+A rule has a selector and declarations:
+p { color: #333; font-size: 16px; }
+
+Selectors: element (p), class (.card), id (#main), and combinations such as div p.
+When rules conflict, the more specific selector wins: id beats class, and class beats element. Later rules win when specificity is equal.
+
+The box model: every element has content, padding (space inside the border), border and margin (space outside the border).
+
+Layout:
+- display: flex arranges children along a row or column; justify-content and align-items control alignment.
+- display: grid places children in rows and columns.
+
+Responsive design adapts layouts to screen size with media queries:
+@media (max-width: 600px) { .sidebar { display: none; } }
+
+TOPIC 3: JAVASCRIPT
+
+JavaScript adds behaviour to web pages and runs in the browser.
+
+Variables: let declares a variable that can be reassigned, const declares a binding that cannot be reassigned, and var is the older function-scoped form.
+Comments use // for one line and /* ... */ for blocks.
+console.log() writes messages to the developer console.
+
+Types include number, string, boolean, null, undefined, object and array.
+=== compares value and type without conversion, so 2 === "2" is false. == converts types first and is best avoided.
+
+Functions:
+function add(a, b) { return a + b; }
+const double = x => x * 2;
+
+Arrays have methods such as push, map, filter and reduce. [1, 2, 3].map(x => x * 2) returns [2, 4, 6].
+
+Asynchronous code uses Promises. An async function always returns a Promise, and await pauses until a Promise settles.
+
+TOPIC 4: DOM
+
+The DOM (Document Object Model) is the browser's tree representation of a page. JavaScript reads and changes the page through it.
+
+Selecting elements:
+- document.getElementById("title") returns the element with that id.
+- document.querySelector(".card") returns the first matching element.
+- document.querySelectorAll(".card") returns all matches.
+
+Changing elements:
+- element.textContent sets plain text safely.
+- element.innerHTML parses HTML and must not be used with untrusted input.
+- element.classList.add("active") changes classes.
+
+Events:
+button.addEventListener("click", handleClick);
+
+event.preventDefault() cancels the browser's default action, such as a form submission reloading the page.
+Events bubble up from the target to its ancestors. Event delegation attaches one listener to a parent to handle events from many children.
+
+TOPIC 5: HTTP
+
+HTTP is the protocol browsers and servers use to exchange requests and responses. HTTPS adds encryption with TLS.
+
+A request has a method, a URL, headers and an optional body.
+Common methods:
+- GET retrieves a resource.
+- POST creates a resource or submits data.
+- PUT and PATCH update a resource.
+- DELETE removes a resource.
+
+Status codes:
+- 2xx success, such as 200 OK and 201 Created
+- 3xx redirection
+- 4xx client errors, such as 400 Bad Request, 401 Unauthorized and 404 Not Found
+- 5xx server errors, such as 500 Internal Server Error
+
+Headers describe the message. Content-Type: application/json tells the server the body is JSON.
+HTTP is stateless: each request is independent, so cookies or tokens are used to remember a user between requests.
+REST APIs model data as resources addressed by URLs and manipulated with standard methods.
+
+
+COURSE: dsa — DATA STRUCTURES AND ALGORITHMS
+
+TOPIC 1: COMPLEXITY
+
+Algorithm analysis describes how the time or memory an algorithm needs grows as the input size n grows.
+
+Big-O notation gives an upper bound on growth, ignoring constants and lower-order terms: O(3n + 5) simplifies to O(n).
+
+Common classes, from fastest to slowest growth:
+- O(1): constant, such as reading an array element by index
+- O(log n): logarithmic, such as binary search, which halves the problem each step
+- O(n): linear, such as a single loop over the input
+- O(n log n): typical of efficient sorting such as merge sort
+- O(n^2): quadratic, such as two nested loops over the input
+
+Space complexity measures extra memory in the same way. Worst-case analysis is the most common, but average-case and amortized analysis are also used.
+
+TOPIC 2: ARRAYS
+
+An array stores elements in contiguous memory locations, so the address of element i can be computed directly and reading arr[i] is O(1).
+
+With zero-based indexing, the first element is at index 0 and the last at index n - 1.
+Inserting or deleting at the front or middle is O(n) because later elements must shift.
+Appending to a dynamic array (such as a Python list) is amortized O(1): the array occasionally doubles its capacity, and the cost averages out.
+
+Useful techniques:
+- Two pointers: move two indices toward each other on a sorted array.
+- Sliding window: maintain a range while scanning once.
+- Prefix sums: precompute running totals for fast range queries.
+- Kadane's algorithm finds the maximum contiguous subarray sum in O(n).
+
+TOPIC 3: STACKS AND QUEUES
+
+A stack is last in, first out (LIFO). push adds to the top and pop removes from the top. Both are O(1).
+Uses: undo history, the browser Back button, function call stacks and checking balanced brackets such as ({[]}).
+
+A queue is first in, first out (FIFO). enqueue adds to the back and dequeue removes from the front.
+Uses: printer jobs, task scheduling and breadth-first search (BFS), which visits a graph level by level.
+
+In Python, a list works as a stack, and collections.deque is an efficient queue because popping from the front of a list is O(n).
+A priority queue removes the item with the highest priority first and is usually implemented with a heap.
+
+TOPIC 4: LINKED LISTS
+
+A linked list is a chain of nodes. Each node in a singly linked list stores data and a reference to the next node.
+
+The first node is the head. The last node's next reference is None (null), which marks the end of the list.
+Inserting or removing at the head is O(1) because only references change.
+Accessing the k-th element is O(k) because you must follow k references from the head; there is no direct indexing.
+
+A doubly linked list also stores a previous reference in each node, allowing traversal in both directions.
+
+The fast and slow pointer technique moves one pointer two steps and another one step. It detects cycles (Floyd's algorithm) and finds the middle node.
+
+TOPIC 5: SORTING AND SEARCHING
+
+Linear search checks each element in turn and is O(n) in the worst case.
+Binary search requires sorted data. It compares with the middle element and discards half of the range each step, so it runs in O(log n).
+
+Sorting algorithms:
+- Bubble sort repeatedly swaps adjacent out-of-order pairs: O(n^2).
+- Insertion sort builds a sorted prefix: O(n^2) worst case, fast on nearly sorted data.
+- Merge sort splits the list in half, sorts each half and merges: O(n log n) and stable.
+- Quicksort partitions around a pivot: O(n log n) on average, but O(n^2) when pivots are consistently the smallest or largest element.
+
+A stable sort keeps equal elements in their original order. An in-place sort uses only a constant amount of extra memory.
+
+
+COURSE: ml — MACHINE LEARNING FOUNDATIONS
+
+TOPIC 1: DATA PREPARATION
+
+Machine learning models learn patterns from data. Each example has features (input variables) and, in supervised learning, a label (the target to predict).
+
+Data is split into a training set used to fit the model and a test set used to measure performance on unseen data. A validation set or cross-validation is used to tune settings.
+
+Cleaning steps:
+- Handle missing values by removing rows or imputing with the mean, median or most frequent value.
+- Encode categories: one-hot encoding turns a column such as colour into separate 0/1 indicator columns.
+- Scale numeric features. Normalization maps values to a range such as 0 to 1; standardization gives mean 0 and standard deviation 1. Scaling matters for distance-based and gradient-based models.
+
+Data leakage happens when information from the test set influences training, for example fitting a scaler on the full dataset before splitting. Always fit preprocessing on the training data only.
+
+TOPIC 2: SUPERVISED LEARNING
+
+Supervised learning trains on labelled examples to predict a target.
+
+Regression predicts a continuous number, such as a house price. Linear regression fits a line by minimizing the squared error between predictions and targets.
+Classification predicts a category, such as spam or not spam. Logistic regression applies a sigmoid to a linear score to output a probability between 0 and 1.
+
+Other common models:
+- k-nearest neighbours predicts from the k closest training examples; a very small k tends to overfit.
+- Decision trees split the data on feature thresholds.
+- Ensembles such as random forests combine many trees.
+
+Many models are trained with gradient descent, which updates parameters in the direction opposite to the gradient of the loss, scaled by a learning rate.
+
+TOPIC 3: MODEL EVALUATION
+
+Evaluation estimates how well a model will perform on new data.
+
+Classification metrics:
+- Accuracy: correct predictions divided by all predictions.
+- Confusion matrix: counts of true positives, false positives, true negatives and false negatives.
+- Precision = TP / (TP + FP): of the predicted positives, how many were correct.
+- Recall = TP / (TP + FN): of the actual positives, how many were found.
+- F1 score: the harmonic mean of precision and recall.
+
+Accuracy can mislead on imbalanced data: if 99% of examples are negative, always predicting negative scores 99%.
+
+Regression metrics include mean squared error (MSE), mean absolute error (MAE) and R squared.
+
+k-fold cross-validation splits the data into k folds and rotates which fold is held out for validation, giving a more stable estimate than a single split.
+
+TOPIC 4: OVERFITTING
+
+Overfitting happens when a model memorizes noise in the training data. It scores very well on training data but poorly on new data.
+Underfitting happens when a model is too simple to capture the pattern, giving high error on both training and test data.
+
+The bias-variance trade-off: high bias corresponds to underfitting and high variance corresponds to overfitting.
+
+Ways to reduce overfitting:
+- Collect more relevant training data.
+- Use a simpler model or fewer features.
+- Regularization adds a penalty on model complexity. L2 (ridge) shrinks weights; L1 (lasso) drives some weights exactly to zero.
+- Early stopping halts training when validation loss starts to rise.
+- Dropout randomly disables neurons during neural network training.
+
+TOPIC 5: CLUSTERING
+
+Clustering is unsupervised learning: it groups unlabelled data by similarity.
+
+k-means clustering:
+1. Choose k, the number of clusters.
+2. Place k centroids.
+3. Assign each point to the nearest centroid.
+4. Move each centroid to the mean position of its assigned points.
+5. Repeat until assignments stop changing.
+
+The elbow method plots error against k and looks for the point where improvement levels off, helping choose a good k.
+Because k-means uses Euclidean distance, features should be scaled first; otherwise large-scale features dominate.
+
+DBSCAN groups dense regions, can find arbitrarily shaped clusters and labels sparse points as noise. Hierarchical clustering builds a tree of nested clusters.
