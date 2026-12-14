@@ -17,9 +17,9 @@ st.set_page_config(
 
 # Load Streamlit Cloud secrets before importing backend modules.
 try:
-    for secret_name in ("MONGODB_URL", "DATABASE_NAME"):
+    for secret_name in ("MONGODB_URL", "DATABASE_NAME", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"):
         if secret_name in st.secrets:
-            os.environ[secret_name] = st.secrets[secret_name]
+            os.environ[secret_name] = str(st.secrets[secret_name])
 except Exception:
     # No secrets file locally; the backend falls back to .env / environment.
     pass
@@ -380,6 +380,24 @@ def app_footer():
     <div class="app-foot"><span>LearnPath · Adaptive Learning Agent</span>
     <span>Version {APP_VERSION} · {datetime.now().year}</span></div>
     """)
+
+
+def current_plan(state):
+    adaptive = (state or {}).get("adaptive_plan") or {}
+    if adaptive.get("updated_learning_path"):
+        return adaptive
+    return (state or {}).get("learning_plan") or {}
+
+
+def render_coach_note(state):
+    plan = current_plan(state)
+    summary = plan.get("coach_summary")
+    if not summary:
+        return
+    model = plan.get("llm_model") or "LLM"
+    render_html(f"""<div class="callout" style="margin-bottom:1rem"><div class="callout-title">Coach's note</div>
+    <div class="callout-body">{esc(summary)}</div>
+    <div class="callout-body" style="margin-top:.45rem;font-size:.76rem;opacity:.75">Written by the LLM coach ({esc(model)}) from your scores and the course notes.</div></div>""")
 
 
 def current_path(state):
@@ -745,6 +763,7 @@ def render_overview(state, course):
         render_mastery(rows)
     with right:
         render_html('<div class="section-title">Next step</div><p class="section-note">What the agents recommend now.</p>')
+        render_coach_note(state)
         if state.get("assignment"):
             count = len(state["assignment"].get("questions", []))
             render_html(f"""<div class="callout"><div class="callout-title">Your practice set is ready</div>
@@ -932,6 +951,7 @@ def render_workspace():
         render_overview(state, course)
     with path_tab:
         render_html('<div class="section-title" style="margin-top:.3rem">Your learning path</div><p class="section-note">Ordered by priority. Notes are retrieved from the course knowledge base for each topic.</p>')
+        render_coach_note(state)
         render_learning_path(current_path(state))
     with practice:
         render_practice(state, course)

@@ -187,6 +187,17 @@ DATABASE_NAME=adaptive_learning
 
 Replace the values with your own MongoDB Atlas configuration.
 
+To turn on the LLM coach, add a free Google Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey):
+
+```env
+LLM_API_KEY=your_gemini_api_key
+# Optional, these are the defaults:
+LLM_MODEL=gemini-flash-lite-latest
+LLM_MAX_REQUESTS_PER_DAY=300
+```
+
+The coach uses Gemini Flash-Lite through Google's OpenAI-compatible API. It sends **one request per placement check and one per practice-set adaptation** (never one per topic). Answers are cached, requests are spaced at least 5 seconds apart, and a daily cap stored in MongoDB keeps usage well inside the free tier. Without a key, or if the LLM fails or the cap is reached, the agents fall back to their rule-based advice, so the app keeps working.
+
 **Important:** Never commit your `.env` file or expose database credentials in your repository.
 
 ### 5. Run the application
@@ -227,7 +238,7 @@ The application is deployed using **Streamlit Community Cloud**, with MongoDB At
 Live application:  
 https://adaptive-learning-agent-92peswgasaj3mpjxuxgtiq.streamlit.app/
 
-For deployment, configure `MONGODB_URL` and `DATABASE_NAME` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
+For deployment, configure `MONGODB_URL`, `DATABASE_NAME` and `LLM_API_KEY` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
 
 The in-app Streamlit chrome (toolbar, Deploy button, menu and footer) is hidden by the app's theme. The "Created by … / Hosted with Streamlit" badge on Community Cloud is drawn by the hosting page outside the app, so it cannot be removed from app code; share the app with `?embed=true` appended to the URL to present it without that badge.
 
