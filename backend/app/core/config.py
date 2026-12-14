@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     LLM_MAX_REQUESTS_PER_DAY: int = 300
     LLM_MIN_SECONDS_BETWEEN_REQUESTS: float = 5
 
+    # Admin panel. Sign-in stays disabled until ADMIN_PASSWORD is set in
+    # .env or Streamlit secrets, so no default password ships with the code.
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = ""
+
     @field_validator("LLM_TIMEOUT_SECONDS", "LLM_MAX_OUTPUT_TOKENS",
                      "LLM_MAX_REQUESTS_PER_DAY", "LLM_MIN_SECONDS_BETWEEN_REQUESTS", mode="before")
     @classmethod

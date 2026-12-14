@@ -1,13 +1,13 @@
 import hashlib
 import hmac
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 from fastapi import APIRouter, HTTPException
 from pymongo.errors import DuplicateKeyError
 
-from backend.app.core.config import COURSE_CATALOG, DEFAULT_COURSE_ID
+from backend.app.core.config import COURSE_CATALOG, DEFAULT_COURSE_ID, settings
 from backend.app.models.schemas import (
     AssessmentSubmission,
     AssignmentEvaluationRequest,
@@ -29,8 +29,10 @@ from backend.app.database.mongodb import (
     students_collection,
     assessment_collection,
     progress_collection,
-    assignments_collection
+    assignments_collection,
+    llm_usage_collection
 )
+from backend.app.services.knowledge_base import get_llm_mode, llm_key_configured, set_llm_mode
 
 router = APIRouter()
 
@@ -547,3 +549,103 @@ def get_course_state(student_id: str, course_id: str):
             state["evaluation"] = latest_assignment.get("evaluation") or progress.get("latest_evaluation")
 
     return state
+
+
+# -------------------------------------------------------------------- admin
+#
+# Plain functions, deliberately not registered on the router: they are only
+# reachable from the Streamlit admin screen after an admin has signed in.
+
+def verify_admin(username, password):
+    """Check admin credentials from settings. Disabled while ADMIN_PASSWORD is unset."""
+    expected = settings.ADMIN_PASSWORD
+    if not expected:
+        return False
+    user_ok = hmac.compare_digest(str(username).strip().encode(), settings.ADMIN_USERNAME.encode())
+    pass_ok = hmac.compare_digest(str(password).encode(), expected.encode())
+    return user_ok and pass_ok
+
+
+def admin_set_llm_mode(mode):
+    return set_llm_mode(mode)
+
+
+def _as_utc(value):
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def admin_overview(days=14):
+    """Aggregate figures for the admin dashboard."""
+    today = datetime.now(timezone.utc).date()
+    window = [today - timedelta(days=offset) for offset in range(days - 1, -1, -1)]
+
+    activity = {day: {"Placement checks": 0, "Practice sets": 0} for day in window}
+    course_scores = {course_id: [] for course_id in COURSE_CATALOG}
+    recent = []
+    placement_count = practice_count = 0
+    all_scores = []
+
+    for record in assessment_collection.find({}, {"performance.topic_performance": 0, "evaluation.results": 0}):
+        course_id = record.get("course_id") or DEFAULT_COURSE_ID
+        is_practice = bool(record.get("evaluation")) or record.get("type") == "assignment"
+        score = (record.get("evaluation") or {}).get("score") if is_practice \
+            else (record.get("performance") or {}).get("overall_score")
+        when = _as_utc(record.get("submitted_at"))
+
+        if is_practice:
+            practice_count += 1
+        else:
+            placement_count += 1
+        if isinstance(score, (int, float)):
+            all_scores.append(score)
+            course_scores.setdefault(course_id, []).append(score)
+        if when and when.date() in activity:
+            activity[when.date()]["Practice sets" if is_practice else "Placement checks"] += 1
+        recent.append({
+            "when": when,
+            "student": record.get("student_name") or record.get("student_id", ""),
+            "student_id": record.get("student_id", ""),
+            "course": COURSE_CATALOG.get(course_id, {}).get("title", course_id),
+            "activity": "Practice set" if is_practice else "Placement check",
+            "score": score if isinstance(score, (int, float)) else None,
+        })
+
+    recent.sort(key=lambda item: item["when"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+
+    sources = {"LLM coach": 0, "Rule-based": 0}
+    for progress in progress_collection.find({}, {"learning_plan.generated_by": 1, "updated_learning_path.generated_by": 1}):
+        for plan in (progress.get("learning_plan"), progress.get("updated_learning_path")):
+            if isinstance(plan, dict):
+                sources["LLM coach" if plan.get("generated_by") == "llm" else "Rule-based"] += 1
+
+    usage = {}
+    for record in llm_usage_collection.find({"_id": {"$gte": window[0].isoformat()}}):
+        usage[record["_id"]] = record.get("count", 0)
+
+    return {
+        "totals": {
+            "students": students_collection.count_documents({}),
+            "placement_checks": placement_count,
+            "practice_sets": practice_count,
+            "average_score": round(sum(all_scores) / len(all_scores), 1) if all_scores else None,
+        },
+        "activity": [{"date": day.isoformat(), "kind": kind, "count": count}
+                     for day, counts in activity.items() for kind, count in counts.items()],
+        "courses": [{
+            "course": COURSE_CATALOG[course_id]["title"],
+            "attempts": len(scores),
+            "average": round(sum(scores) / len(scores), 1) if scores else None,
+        } for course_id, scores in course_scores.items() if course_id in COURSE_CATALOG],
+        "plan_sources": [{"source": key, "plans": value} for key, value in sources.items()],
+        "llm_usage": [{"date": day.isoformat(), "requests": usage.get(day.isoformat(), 0)} for day in window],
+        "recent": recent[:8],
+        "llm": {
+            "mode": get_llm_mode(),
+            "key_configured": llm_key_configured(),
+            "model": settings.LLM_MODEL,
+            "requests_today": usage.get(today.isoformat(), 0),
+            "daily_cap": settings.LLM_MAX_REQUESTS_PER_DAY,
+        },
+    }

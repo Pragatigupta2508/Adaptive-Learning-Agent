@@ -203,8 +203,40 @@ _last_request_at = 0.0
 _local_usage = {"day": None, "count": 0}
 
 
-def llm_enabled():
+LLM_MODES = ("llm", "rules")
+
+
+def llm_key_configured():
     return bool(settings.LLM_API_KEY.strip())
+
+
+def get_llm_mode():
+    """Mode chosen in the admin panel: "llm" (LLM with rule fallback) or "rules" (rules only)."""
+    try:
+        from backend.app.database.mongodb import app_settings_collection
+
+        record = app_settings_collection.find_one({"_id": "llm"}) or {}
+        mode = record.get("mode")
+        return mode if mode in LLM_MODES else "llm"
+    except Exception:
+        return "llm"
+
+
+def set_llm_mode(mode):
+    if mode not in LLM_MODES:
+        raise ValueError(f"Unknown LLM mode: {mode}")
+    from backend.app.database.mongodb import app_settings_collection
+
+    app_settings_collection.update_one(
+        {"_id": "llm"},
+        {"$set": {"mode": mode, "updated_at": datetime.now(timezone.utc)}},
+        upsert=True
+    )
+    return mode
+
+
+def llm_enabled():
+    return llm_key_configured() and get_llm_mode() == "llm"
 
 
 def _reserve_daily_request():

@@ -196,6 +196,15 @@ LLM_MODEL=gemini-flash-lite-latest
 LLM_MAX_REQUESTS_PER_DAY=300
 ```
 
+To enable the admin panel, set an admin password (the username defaults to `admin`):
+
+```env
+ADMIN_PASSWORD=choose_a_strong_password
+# Optional: ADMIN_USERNAME=admin
+```
+
+Open the **Admin** tab on the sign-in page. The panel shows students, attempts, average scores per course, daily activity and LLM usage, and has a switch to choose **LLM coach** or **rule-based advice only**. Admin sign-in stays disabled until `ADMIN_PASSWORD` is set.
+
 The coach uses Gemini Flash-Lite through Google's OpenAI-compatible API. It sends **one request per placement check and one per practice-set adaptation** (never one per topic). Answers are cached, requests are spaced at least 5 seconds apart, and a daily cap stored in MongoDB keeps usage well inside the free tier. Without a key, or if the LLM fails or the cap is reached, the agents fall back to their rule-based advice, so the app keeps working.
 
 **Important:** Never commit your `.env` file or expose database credentials in your repository.
@@ -238,7 +247,7 @@ The application is deployed using **Streamlit Community Cloud**, with MongoDB At
 Live application:  
 https://adaptive-learning-agent-92peswgasaj3mpjxuxgtiq.streamlit.app/
 
-For deployment, configure `MONGODB_URL`, `DATABASE_NAME` and `LLM_API_KEY` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
+For deployment, configure `MONGODB_URL`, `DATABASE_NAME`, `LLM_API_KEY` and `ADMIN_PASSWORD` through Streamlit Cloud's Secrets settings. Do not store credentials in source code.
 
 The in-app Streamlit chrome (toolbar, Deploy button, menu and footer) is hidden by the app's theme. The "Created by … / Hosted with Streamlit" badge on Community Cloud is drawn by the hosting page outside the app, so it cannot be removed from app code; share the app with `?embed=true` appended to the URL to present it without that badge.
 

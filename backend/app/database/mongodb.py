@@ -17,6 +17,7 @@ assessment_collection = database["assessment_history"]
 progress_collection = database["learning_progress"]
 assignments_collection = database["assignments"]
 llm_usage_collection = database["llm_usage"]
+app_settings_collection = database["app_settings"]
 
 
 def check_database_connection():
