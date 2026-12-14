@@ -242,8 +242,10 @@ For deployment, configure `MONGODB_URL`, `DATABASE_NAME` and `LLM_API_KEY` throu
 
 The in-app Streamlit chrome (toolbar, Deploy button, menu and footer) is hidden by the app's theme. The "Created by … / Hosted with Streamlit" badge on Community Cloud is drawn by the hosting page outside the app, so it cannot be removed from app code; share the app with `?embed=true` appended to the URL to present it without that badge.
 
-<img width="1905" height="916" alt="Screenshot 2026-12-09 210916" src="https://github.com/user-attachments/assets/5fa063fe-e206-4fa9-baa1-01ab6160b8b5" />
-<img width="1486" height="678" alt="Screenshot 2026-12-09 211004" src="https://github.com/user-attachments/assets/8eb1f541-cf46-4c91-b5c8-e68550e8059f" />
+<img width="1905" height="921" alt="Screenshot 2026-12-14 103910" src="https://github.com/user-attachments/assets/1d47f51e-9f57-422f-a0e6-e4d324eab167" />
+
+<img width="1911" height="907" alt="Screenshot 2026-12-14 103923" src="https://github.com/user-attachments/assets/9cc53934-bfb3-4743-9993-2179665a9c66" />
+
 
 
 ## Future Scope
