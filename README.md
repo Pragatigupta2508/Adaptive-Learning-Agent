@@ -1,5 +1,3 @@
-## Project Documentation
-https://drive.google.com/file/d/1CkfGGWw6V9bQ_eWXSem_CCpsZg7GiNjd/view?usp=sharing
 
 # Adaptive Learning Agent
 
@@ -36,6 +34,9 @@ The catalog contains six courses, each with five topics, verified course notes a
 | Machine Learning Foundations | Data Preparation, Supervised Learning, Model Evaluation, Overfitting, Clustering |
 
 Courses are defined in `backend/app/core/config.py` (`COURSE_CATALOG`), their notes live in `data/course_materials/course_catalog.txt` (one `COURSE:` section per course), and their questions in `backend/app/agents/assignment_generator.py`.
+
+## Project Documentation
+https://drive.google.com/file/d/1CkfGGWw6V9bQ_eWXSem_CCpsZg7GiNjd/view?usp=sharing
 
 ## Key Features
 
