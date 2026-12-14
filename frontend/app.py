@@ -17,7 +17,8 @@ st.set_page_config(
 
 # Load Streamlit Cloud secrets before importing backend modules.
 try:
-    for secret_name in ("MONGODB_URL", "DATABASE_NAME", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"):
+    for secret_name in ("MONGODB_URL", "DATABASE_NAME", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL",
+                        "ADMIN_USERNAME", "ADMIN_PASSWORD"):
         if secret_name in st.secrets:
             os.environ[secret_name] = str(st.secrets[secret_name])
 except Exception:
@@ -297,6 +298,7 @@ DEFAULTS = {
     "stage": "auth",       # auth -> catalog -> diagnostic -> workspace
     "course_state": None,  # cached result of get_course_state
     "flash": None,
+    "admin": False,        # True after an admin signs in
 }
 for key, value in DEFAULTS.items():
     st.session_state.setdefault(key, value)
@@ -481,7 +483,7 @@ def render_auth():
         <p class="page-lede">Use your student ID and password. New here? Create an account in seconds.</p></div>
         """)
 
-        sign_in_tab, register_tab = st.tabs(["Sign in", "Create account"])
+        sign_in_tab, register_tab, admin_tab = st.tabs(["Sign in", "Create account", "Admin"])
 
         with sign_in_tab:
             with st.form("sign_in", border=False):
@@ -519,6 +521,22 @@ def render_auth():
                         st.session_state.user = result["student"]
                         flash("Account created. Choose your first course.")
                         go("catalog")
+
+        with admin_tab:
+            if not settings.ADMIN_PASSWORD:
+                st.info("Admin sign-in is turned off. Set ADMIN_PASSWORD in .env or Streamlit secrets to enable it.")
+            else:
+                with st.form("admin_sign_in", border=False):
+                    admin_user = st.text_input("Admin username", key="adm_user")
+                    admin_password = st.text_input("Admin password", type="password", key="adm_pw")
+                    admin_submitted = st.form_submit_button("Open admin panel", type="primary", width="stretch")
+                if admin_submitted:
+                    if api.verify_admin(admin_user, admin_password):
+                        st.session_state.admin = True
+                        flash("Signed in as admin", ":material/admin_panel_settings:")
+                        go("admin")
+                    else:
+                        st.error("Incorrect admin username or password.")
 
         render_html('<div class="legal">Your progress is saved to your student ID and restored whenever you sign in.</div>')
 
@@ -959,14 +977,189 @@ def render_workspace():
         render_progress(course)
 
 
+# ============================================================= ADMIN ======
+
+ACCENT = "#1E5B4F"
+ACCENT_LIGHT = "#9BC3B6"
+
+
+def styled(chart, height=230):
+    return (
+        chart.properties(height=height)
+        .configure_axis(grid=True, gridColor="#ECEAE4", domainColor="#D6D2C8", labelColor="#737985",
+                        titleColor="#737985", labelFont="Inter", titleFont="Inter")
+        .configure_legend(labelColor="#3F444D", titleColor="#737985", orient="top", labelFont="Inter", titleFont="Inter")
+        .configure_view(strokeWidth=0)
+    )
+
+
+def on_llm_toggle():
+    mode = "llm" if st.session_state.llm_switch else "rules"
+    if call(api.admin_set_llm_mode, mode):
+        flash("LLM coach turned on" if mode == "llm" else "Switched to rule-based advice only",
+              ":material/smart_toy:" if mode == "llm" else ":material/rule:")
+
+
+def render_admin():
+    render_html("""<style>
+    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display:none !important; }
+    </style>""")
+
+    head, action = st.columns([5, 1], vertical_alignment="bottom")
+    with head:
+        render_html("""<div class="eyebrow">Admin console</div><div class="page-title">LearnPath at a glance</div>
+        <p class="page-lede">Live figures from MongoDB. Hover any chart for details.</p>""")
+    with action:
+        refresh_col, out_col = st.columns(2)
+        if refresh_col.button("", icon=":material/refresh:", help="Refresh figures", width="stretch"):
+            st.rerun()
+        if out_col.button("", icon=":material/logout:", help="Sign out of the admin panel", width="stretch"):
+            sign_out()
+
+    data = call(api.admin_overview)
+    if not data:
+        return
+
+    totals, llm = data["totals"], data["llm"]
+    c1, c2, c3, c4 = st.columns(4, gap="small")
+    with c1:
+        tile("Students", str(totals["students"]), "Registered accounts")
+    with c2:
+        tile("Placement checks", str(totals["placement_checks"]), "Across all courses")
+    with c3:
+        tile("Practice sets", str(totals["practice_sets"]), "Submitted and graded")
+    with c4:
+        tile("Average score", fmt_score(totals["average_score"]), "All attempts")
+
+    # ---- LLM switch --------------------------------------------------------
+    st.write("")
+    with st.container(border=True):
+        left, right = st.columns([1.4, 1], gap="large", vertical_alignment="center")
+        with left:
+            render_html('<div class="section-title" style="margin:0">Advice engine</div>')
+            st.toggle(
+                "LLM coach  ·  falls back to rules automatically",
+                value=llm["mode"] == "llm",
+                key="llm_switch",
+                on_change=on_llm_toggle,
+                help="On: Gemini writes the study advice, with rule-based advice as the fallback. Off: rule-based advice only, no LLM requests.",
+            )
+            if llm["mode"] == "llm" and llm["key_configured"]:
+                status = f"Active: <b>LLM + rules</b> using <span class='mono'>{esc(llm['model'])}</span>."
+            elif llm["mode"] == "llm":
+                status = "No <span class='mono'>LLM_API_KEY</span> is set, so the app is using <b>rules only</b>."
+            else:
+                status = "Active: <b>rules only</b>. No LLM requests are sent."
+            render_html(f'<p class="section-note" style="margin:.2rem 0 .5rem">{status}</p>')
+        with right:
+            used, cap = llm["requests_today"], max(1, int(llm["daily_cap"]))
+            render_html(f'<div class="tile-label">LLM requests today</div><div class="tile-value" style="font-size:1.6rem">{used} <span style="font-size:.95rem;color:var(--muted)">/ {cap}</span></div>')
+            st.progress(min(1.0, used / cap))
+
+    # ---- charts --------------------------------------------------------------
+    hover = alt.selection_point(on="pointerover", clear="pointerout", fields=["kind"])
+    left, right = st.columns(2, gap="large")
+    with left:
+        render_html('<div class="section-title">Activity, last 14 days</div>')
+        activity = pd.DataFrame(data["activity"])
+        activity["date"] = pd.to_datetime(activity["date"])
+        chart = (
+            alt.Chart(activity).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .encode(
+                x=alt.X("yearmonthdate(date):O", title=None, axis=alt.Axis(format="%d %b", labelAngle=0, labelOverlap=True)),
+                y=alt.Y("sum(count):Q", title="Attempts", axis=alt.Axis(tickMinStep=1)),
+                color=alt.Color("kind:N", title=None, scale=alt.Scale(range=[ACCENT, ACCENT_LIGHT])),
+                opacity=alt.condition(hover, alt.value(1), alt.value(0.35)),
+                tooltip=[alt.Tooltip("yearmonthdate(date):T", title="Date", format="%d %b %Y"),
+                         alt.Tooltip("kind:N", title="Activity"), alt.Tooltip("sum(count):Q", title="Attempts")],
+            )
+            .add_params(hover)
+        )
+        st.altair_chart(styled(chart), width="stretch")
+    with right:
+        render_html('<div class="section-title">Average score by course</div>')
+        courses = pd.DataFrame(data["courses"]).fillna({"average": 0})
+        course_hover = alt.selection_point(on="pointerover", clear="pointerout", fields=["course"])
+        chart = (
+            alt.Chart(courses).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3)
+            .encode(
+                y=alt.Y("course:N", title=None, sort="-x", axis=alt.Axis(labelLimit=260)),
+                x=alt.X("average:Q", title="Average score (%)", scale=alt.Scale(domain=[0, 100])),
+                color=alt.condition(course_hover, alt.value(ACCENT), alt.value(ACCENT_LIGHT)),
+                tooltip=[alt.Tooltip("course:N", title="Course"), alt.Tooltip("average:Q", title="Average %", format=".0f"),
+                         alt.Tooltip("attempts:Q", title="Attempts")],
+            )
+            .add_params(course_hover)
+        )
+        st.altair_chart(styled(chart), width="stretch")
+
+    left, right = st.columns(2, gap="large")
+    with left:
+        render_html('<div class="section-title">LLM requests per day</div>')
+        usage = pd.DataFrame(data["llm_usage"])
+        usage["date"] = pd.to_datetime(usage["date"])
+        chart = (
+            alt.Chart(usage).mark_area(line={"color": ACCENT}, color=alt.Gradient(
+                gradient="linear", x1=1, x2=1, y1=1, y2=0,
+                stops=[alt.GradientStop(color="#FFFFFF", offset=0), alt.GradientStop(color=ACCENT_LIGHT, offset=1)]),
+                point=alt.OverlayMarkDef(color=ACCENT, size=40))
+            .encode(
+                x=alt.X("date:T", title=None, axis=alt.Axis(format="%d %b", labelAngle=0)),
+                y=alt.Y("requests:Q", title="Requests", axis=alt.Axis(tickMinStep=1)),
+                tooltip=[alt.Tooltip("date:T", title="Date", format="%d %b %Y"), alt.Tooltip("requests:Q", title="Requests")],
+            )
+        )
+        st.altair_chart(styled(chart), width="stretch")
+    with right:
+        render_html('<div class="section-title">Who wrote the study plans</div>')
+        sources = pd.DataFrame(data["plan_sources"])
+        if sources["plans"].sum() == 0:
+            st.info("No study plans yet.")
+        else:
+            src_hover = alt.selection_point(on="pointerover", clear="pointerout", fields=["source"])
+            chart = (
+                alt.Chart(sources).mark_arc(innerRadius=62, cornerRadius=4, padAngle=0.02)
+                .encode(
+                    theta=alt.Theta("plans:Q"),
+                    color=alt.Color("source:N", title=None, scale=alt.Scale(domain=["LLM coach", "Rule-based"], range=[ACCENT, ACCENT_LIGHT])),
+                    opacity=alt.condition(src_hover, alt.value(1), alt.value(0.45)),
+                    tooltip=[alt.Tooltip("source:N", title="Written by"), alt.Tooltip("plans:Q", title="Plans")],
+                )
+                .add_params(src_hover)
+            )
+            st.altair_chart(styled(chart), width="stretch")
+
+    # ---- recent activity -----------------------------------------------------
+    render_html('<div class="section-title">Recent attempts</div>')
+    recent = data["recent"]
+    if not recent:
+        st.info("No attempts yet.")
+        return
+    frame = pd.DataFrame([{
+        "When": item["when"].strftime("%d %b, %H:%M UTC") if item["when"] else "",
+        "Student": f"{item['student']} ({item['student_id']})",
+        "Course": item["course"],
+        "Activity": item["activity"],
+        "Score": item["score"] or 0,
+    } for item in recent])
+    st.dataframe(frame, hide_index=True, width="stretch", column_config={
+        "Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%.0f%%"),
+    })
+
+
 # ============================================================ ROUTER ======
 
-if not st.session_state.user:
+if st.session_state.admin:
+    st.session_state.stage = "admin"
+elif not st.session_state.user:
     st.session_state.stage = "auth"
 
 stage = st.session_state.stage
 
-if stage == "auth":
+if stage == "admin":
+    render_admin()
+    app_footer()
+elif stage == "auth":
     render_auth()
 else:
     if stage in ("diagnostic", "workspace") and not st.session_state.course_id:
