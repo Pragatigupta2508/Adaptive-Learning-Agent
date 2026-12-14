@@ -22,7 +22,7 @@ Traditional learning platforms often follow a fixed curriculum regardless of a s
 
 Adaptive Learning Agent aims to make learning more personalized by combining multi-agent AI orchestration, Retrieval-Augmented Generation (RAG), and persistent learner progress tracking.
 
-The catalog contains five courses, each with five topics, verified course notes and a 175-question bank:
+The catalog contains six courses, each with five topics, verified course notes and a 210-question bank:
 
 | Course | Topics |
 |---|---|
@@ -37,7 +37,8 @@ Courses are defined in `backend/app/core/config.py` (`COURSE_CATALOG`), their no
 ## Key Features
 
 - **Student Accounts:** Students sign in with a student ID and password (PBKDF2-hashed); progress is restored on every sign-in.
-- **Course Catalog:** Five courses with per-course progress and status.
+- **Course Catalog:** Six courses with per-course progress and status.
+- **ML Scientist Career Path:** A five-week schedule with daily and weekly analysis showing how far behind the student is and what is lacking.
 - **Placement Check:** New learners take a short five-question check before a course starts; answers are graded server-side.
 - **Student Assessment:** Evaluates student responses to identify strengths and weaknesses.
 - **Performance Analysis:** Analyzes assessment results and identifies knowledge gaps.
@@ -223,13 +224,45 @@ http://localhost:8501
 
 The course knowledge base is initialized automatically when required.
 
+### 6. Run the tests
+
+```bash
+pip install -r requirements.txt
+pytest -q
+```
+
+The tests mock every external service: no Hugging Face model is downloaded, no Gemini request is sent and MongoDB is never contacted.
+
+## ML Scientist Career Path
+
+The career path runs over five weeks, one course per week: Python Programming → Math and Statistics for ML → SQL and Relational Databases → Data Structures and Algorithms → Machine Learning Foundations. Each week has five study days (one topic a day), a weekly assessment on day 6 (a placement check or practice set in that week's course) and a review day.
+
+The career analyzer (`analyze_career_progress` in `backend/app/services/performance_service.py`) compares the schedule with the student's latest score in every topic (target 80%):
+
+- **Daily analysis:** today's task, the status of today's topic and today's activity.
+- **Weekly analysis:** topics mastered per week, average topic score and the weekly assessment result.
+- **How far behind:** study days behind (topics due by today that are not mastered), or topics ahead.
+- **What is lacking:** every overdue topic with its score and how many points it is short.
+
+## Learning Objectives
+
+The curriculum agent gives every module (topic) of a learning path a `learning_objective`, using only our own course notes in `data/course_materials/`:
+
+| Situation | `objective_source` | What the student sees |
+|---|---|---|
+| Notes retrieved and the LLM returns an objective built from them | `llm` | The LLM objective |
+| LLM off, failed, malformed or ungrounded reply | `course_notes` | "Explain in your own words: <sentence from the notes>" |
+| Weak or missing notes (fewer than 25 words) | `unavailable` | "Objective unavailable" notice, nothing invented |
+
+LLM objectives are accepted only when most of their key words appear in that topic's notes and they are 15–220 characters long. Objectives stay the same after each practice set. Plans saved before this feature keep working and receive objectives at the next adaptation.
+
 ## Application Workflow
 
 1. Open the application and sign in, or create an account with a student ID and password.
-2. Choose one of the five courses from the catalog.
+2. Choose one of the six courses from the catalog, or open the ML Scientist career path.
 3. New to the course? Take the five-question placement check (one question per topic).
 4. The agents run: performance analysis, knowledge retrieval, curriculum planning and assignment generation.
-5. Review your topic mastery and personalised learning path, with retrieved study notes per topic.
+5. Review your topic mastery and personalised learning path, with a learning objective and retrieved study notes per topic.
 6. Attempt the practice set in the **Practice** tab and submit it for evaluation.
 7. The evaluation agent grades it and the adaptive engine re-prioritises your path.
 8. Generate the next practice set (previously seen questions are avoided) and track scores in **Progress**.
