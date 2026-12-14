@@ -1,18 +1,21 @@
 from backend.app.core.config import settings
-from backend.app.agents.curriculum_planner import PRIORITY_ORDER, coach_learning_path
+from backend.app.agents.curriculum_planner import PRIORITY_ORDER, apply_rule_objective, coach_learning_path
 
 
 def adapt_learning_path(evaluation_result, previous_learning_path=None, course_title="this course"):
     """Adaptive engine agent: re-prioritise topics from the latest evaluation.
 
-    Study material from the previous learning path is carried over so the
-    adapted path keeps the retrieved course content for each topic.
+    Study material and learning objectives from the previous learning path
+    are carried over, so the adapted path keeps the retrieved course content
+    and each module's objective. Plans saved before objectives existed get a
+    rule-based objective from their study material.
     """
     topic_feedback = evaluation_result.get("topic_feedback", [])
 
-    materials = {
-        item.get("topic"): item.get("study_material", [])
+    previous = {
+        item.get("topic"): item
         for item in (previous_learning_path or [])
+        if isinstance(item, dict)
     }
 
     updated_path = []
@@ -39,14 +42,21 @@ def adapt_learning_path(evaluation_result, previous_learning_path=None, course_t
             difficulty = "hard"
             action = "Progress to advanced concepts and challenging questions."
 
-        updated_path.append({
+        earlier = previous.get(topic, {})
+        module = {
             "topic": topic,
             "score": score,
             "priority": priority,
             "recommended_difficulty": difficulty,
             "recommended_action": action,
-            "study_material": materials.get(topic, [])
-        })
+            "study_material": earlier.get("study_material") or []
+        }
+        if earlier.get("objective_source") in ("llm", "course_notes", "unavailable"):
+            module["learning_objective"] = earlier.get("learning_objective")
+            module["objective_source"] = earlier["objective_source"]
+        else:
+            module = apply_rule_objective(module)
+        updated_path.append(module)
 
     # Weakest topics first, matching the curriculum planner's ordering.
     updated_path.sort(key=lambda entry: PRIORITY_ORDER[entry["priority"]])
