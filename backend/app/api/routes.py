@@ -7,7 +7,7 @@ from bson import ObjectId
 from fastapi import APIRouter, HTTPException
 from pymongo.errors import DuplicateKeyError
 
-from backend.app.core.config import COURSE_CATALOG, DEFAULT_COURSE_ID, settings
+from backend.app.core.config import CAREER_PATHS, COURSE_CATALOG, DEFAULT_COURSE_ID, settings
 from backend.app.models.schemas import (
     AssessmentSubmission,
     AssignmentEvaluationRequest,
@@ -15,7 +15,7 @@ from backend.app.models.schemas import (
     LoginRequest,
     RegisterRequest,
 )
-from backend.app.services.performance_service import analyze_performance
+from backend.app.services.performance_service import analyze_career_progress, analyze_performance
 from backend.app.agents.adaptive_engine import adapt_learning_path
 from backend.app.agents.curriculum_planner import create_learning_path
 from backend.app.agents.assignment_generator import (
@@ -549,6 +549,60 @@ def get_course_state(student_id: str, course_id: str):
             state["evaluation"] = latest_assignment.get("evaluation") or progress.get("latest_evaluation")
 
     return state
+
+
+# -------------------------------------------------------------- career paths
+
+@router.get("/career-paths")
+def list_career_paths():
+    return {"career_paths": list(CAREER_PATHS.values())}
+
+
+@router.post("/students/{student_id}/career/{path_id}")
+def enroll_career_path(student_id: str, path_id: str):
+    """Join (or restart) a career path; the weekly schedule starts today."""
+    if path_id not in CAREER_PATHS:
+        raise HTTPException(status_code=404, detail="Unknown career path")
+    result = students_collection.update_one(
+        {"student_id": student_id},
+        {"$set": {"career": {"path_id": path_id, "started_at": _now()}}}
+    )
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return {"message": f"Joined the {CAREER_PATHS[path_id]['title']} path", "path_id": path_id}
+
+
+@router.get("/students/{student_id}/career")
+def get_career_report(student_id: str):
+    """Daily and weekly analysis for the student's career path."""
+    student = students_collection.find_one({"student_id": student_id}, {"career": 1}) or {}
+    career = student.get("career") or {}
+    path = CAREER_PATHS.get(career.get("path_id"))
+    if not path:
+        return {"enrolled": False, "career_paths": list(CAREER_PATHS.values())}
+
+    course_ids = [week["course_id"] for week in path["weeks"]]
+    topic_scores, attempts = {}, []
+    records = assessment_collection.find(
+        {"student_id": student_id, "course_id": {"$in": course_ids}}
+    ).sort("submitted_at", 1)
+
+    for record in records:
+        course_id = record.get("course_id")
+        when = record.get("submitted_at")
+        if record.get("evaluation"):
+            overall = record["evaluation"].get("score")
+            per_topic = record["evaluation"].get("topic_feedback") or []
+        else:
+            overall = (record.get("performance") or {}).get("overall_score")
+            per_topic = (record.get("performance") or {}).get("topic_performance") or []
+        attempts.append({"course_id": course_id, "score": overall, "at": when})
+        for item in per_topic:
+            if isinstance(item, dict) and item.get("topic") and isinstance(item.get("score"), (int, float)):
+                topic_scores[(course_id, item["topic"])] = {"score": item["score"], "at": when}
+
+    report = analyze_career_progress(path, career.get("started_at"), topic_scores, attempts, _now())
+    return {"enrolled": True, **report}
 
 
 # -------------------------------------------------------------------- admin

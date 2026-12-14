@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "gemini-flash-lite-latest"
     LLM_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     LLM_TIMEOUT_SECONDS: float = 15
-    LLM_MAX_OUTPUT_TOKENS: int = 700
+    LLM_MAX_OUTPUT_TOKENS: int = 900
     # Budget guards, kept well under the free-tier limits so quota never runs out.
     LLM_MAX_REQUESTS_PER_DAY: int = 300
     LLM_MIN_SECONDS_BETWEEN_REQUESTS: float = 5
@@ -134,6 +134,47 @@ COURSE_CATALOG = {
         "level": "Intermediate",
         "duration": "7 hours",
         "topics": ["Data Preparation", "Supervised Learning", "Model Evaluation", "Overfitting", "Clustering"],
+    },
+    "stats": {
+        "id": "stats",
+        "title": "Math and Statistics for ML",
+        "code": "ST 130",
+        "tagline": "The maths every model quietly relies on.",
+        "description": (
+            "Summarise data, reason with probability and distributions, test "
+            "hypotheses and work with the vectors and matrices behind ML."
+        ),
+        "level": "Beginner",
+        "duration": "6 hours",
+        "topics": ["Descriptive Statistics", "Probability", "Distributions", "Hypothesis Testing", "Linear Algebra"],
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Career paths
+#
+# A career path is a weekly schedule over the courses above. Each week covers
+# one course: days 1-5 study one topic each, day 6 is the weekly assessment
+# (a placement check or practice set in that course) and day 7 is review.
+# ---------------------------------------------------------------------------
+
+CAREER_DAYS_PER_WEEK = 7
+CAREER_STUDY_DAYS = 5          # one topic per study day
+CAREER_ASSESSMENT_DAY = 6
+
+CAREER_PATHS = {
+    "ml_scientist": {
+        "id": "ml_scientist",
+        "title": "ML Scientist",
+        "tagline": "From Python to machine learning in five weeks.",
+        "weeks": [
+            {"week": 1, "course_id": "python", "focus": "Programming foundations"},
+            {"week": 2, "course_id": "stats", "focus": "Maths and statistics"},
+            {"week": 3, "course_id": "sql", "focus": "Working with data"},
+            {"week": 4, "course_id": "dsa", "focus": "Algorithms and complexity"},
+            {"week": 5, "course_id": "ml", "focus": "Machine learning"},
+        ],
     },
 }
 

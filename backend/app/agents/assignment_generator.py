@@ -637,6 +637,128 @@ QUESTION_BANK = {
             ],
         },
     },
+    "stats": {
+        "Descriptive Statistics": {
+            "diagnostic": [
+                _q("Which measure of centre is least affected by outliers?", ["Mean", "Median", "Range", "Variance"], "Median",
+                   "The median is the middle sorted value, so extreme values barely move it."),
+            ],
+            "easy": [
+                _q("The mean of 2, 4 and 9 is...", ["4", "5", "6", "15"], "5",
+                   "The mean is the sum (15) divided by the count (3)."),
+                _q("The most frequent value in a dataset is the...", ["Mean", "Median", "Mode", "Range"], "Mode",
+                   "The mode is the value that appears most often."),
+            ],
+            "medium": [
+                _q("The standard deviation is...", ["The square of the variance", "The square root of the variance", "Q3 minus Q1", "The maximum minus the minimum"],
+                   "The square root of the variance", "Taking the square root puts the spread back in the data's own unit."),
+                _q("The interquartile range (IQR) is...", ["Q3 minus Q1", "Max minus min", "Mean minus median", "Q2 minus Q1"], "Q3 minus Q1",
+                   "The IQR covers the middle 50% of the data."),
+            ],
+            "hard": [
+                _q("In a right-skewed distribution the mean is usually...", ["Less than the median", "Greater than the median", "Equal to the mode", "Zero"],
+                   "Greater than the median", "The long right tail pulls the mean upward."),
+                _q("A correlation of -0.9 between two variables means...", ["No relationship", "A strong negative linear relationship", "One causes the other", "A weak positive relationship"],
+                   "A strong negative linear relationship", "Values near -1 show a strong negative linear relationship; correlation does not imply causation."),
+            ],
+        },
+        "Probability": {
+            "diagnostic": [
+                _q("If P(A) = 0.3, what is P(not A)?", ["0.3", "0.7", "1.3", "0"], "0.7",
+                   "P(not A) = 1 - P(A)."),
+            ],
+            "easy": [
+                _q("A probability of 1 means the event is...", ["Impossible", "Certain", "Unlikely", "Independent"], "Certain",
+                   "Probabilities run from 0 (impossible) to 1 (certain)."),
+                _q("The probability of heads on a fair coin is...", ["0.25", "0.5", "1", "2"], "0.5",
+                   "Two equally likely outcomes give each a probability of 0.5."),
+            ],
+            "medium": [
+                _q("For independent events A and B, P(A and B) equals...", ["P(A) + P(B)", "P(A) x P(B)", "P(A) - P(B)", "P(A | B) x P(A)"], "P(A) x P(B)",
+                   "Independence means the probabilities multiply."),
+                _q("P(A | B) is defined as...", ["P(A) x P(B)", "P(A and B) / P(B)", "P(B) / P(A)", "P(A) + P(B)"], "P(A and B) / P(B)",
+                   "Conditional probability restricts attention to cases where B happened."),
+            ],
+            "hard": [
+                _q("Bayes' theorem turns a prior P(A) into...", ["A p-value", "A posterior P(A | B)", "A variance", "An expected value"], "A posterior P(A | B)",
+                   "Bayes' theorem updates a belief after seeing evidence B."),
+                _q("The expected value of a fair six-sided die is...", ["3", "3.5", "4", "6"], "3.5",
+                   "(1+2+3+4+5+6)/6 = 3.5."),
+            ],
+        },
+        "Distributions": {
+            "diagnostic": [
+                _q("Which distribution is symmetric and bell-shaped?", ["Poisson", "Uniform", "Normal", "Bernoulli"], "Normal",
+                   "The normal (Gaussian) distribution is the classic bell curve."),
+            ],
+            "easy": [
+                _q("A normal distribution is described by its...", ["Mean and standard deviation", "Mode only", "Minimum and maximum", "Number of trials"],
+                   "Mean and standard deviation", "The mean sets the centre and the standard deviation the spread."),
+                _q("Which distribution models a single success/failure trial?", ["Normal", "Bernoulli", "Poisson", "Uniform"], "Bernoulli",
+                   "A Bernoulli trial has exactly two outcomes."),
+            ],
+            "medium": [
+                _q("In a normal distribution, about what share of values lies within one standard deviation of the mean?", ["50%", "68%", "95%", "99.7%"], "68%",
+                   "The 68-95-99.7 rule: 68% within one, 95% within two, 99.7% within three."),
+                _q("The mean of a binomial distribution with n trials and success probability p is...", ["n + p", "n x p", "p / n", "n - p"], "n x p",
+                   "On average you expect n x p successes."),
+            ],
+            "hard": [
+                _q("A z-score of 2 means the value is...", ["2% above the mean", "2 standard deviations above the mean", "Twice the mean", "In the 2nd percentile"],
+                   "2 standard deviations above the mean", "z = (x - mean) / standard deviation."),
+                _q("The central limit theorem says that as sample size grows, sample means...", ["Become uniform", "Approach a normal distribution", "Equal the median", "Stop varying entirely"],
+                   "Approach a normal distribution", "This holds whatever the shape of the original distribution."),
+            ],
+        },
+        "Hypothesis Testing": {
+            "diagnostic": [
+                _q("The null hypothesis usually states that...", ["There is an effect", "There is no effect or difference", "The sample is biased", "The p-value is zero"],
+                   "There is no effect or difference", "H0 is the default 'nothing is happening' claim."),
+            ],
+            "easy": [
+                _q("A common significance level is...", ["0.5", "0.05", "5", "0.95"], "0.05",
+                   "Results with p < 0.05 are commonly treated as significant."),
+                _q("Comparing two versions of a product with a test is called...", ["A/B testing", "Clustering", "Normalization", "Regression"], "A/B testing",
+                   "A/B testing applies hypothesis testing to two versions."),
+            ],
+            "medium": [
+                _q("If the p-value is below the significance level, you...", ["Accept H0 as proven", "Reject the null hypothesis", "Increase the sample", "Ignore the result"],
+                   "Reject the null hypothesis", "A small p-value means the data are unlikely under H0."),
+                _q("Which test compares the means of two groups?", ["Chi-square test", "Two-sample t-test", "PCA", "k-means"], "Two-sample t-test",
+                   "A t-test compares means; chi-square tests independence of categorical variables."),
+            ],
+            "hard": [
+                _q("Rejecting a true null hypothesis is a...", ["Type I error", "Type II error", "Power", "Confidence interval"], "Type I error",
+                   "A Type I error is a false positive."),
+                _q("Increasing the sample size usually...", ["Lowers statistical power", "Increases statistical power", "Changes the null hypothesis", "Raises the significance level"],
+                   "Increases statistical power", "More data make it easier to detect a real effect."),
+            ],
+        },
+        "Linear Algebra": {
+            "diagnostic": [
+                _q("In a dataset matrix, each column usually represents...", ["An example", "A feature", "A label only", "A model"], "A feature",
+                   "Rows are examples and columns are features."),
+            ],
+            "easy": [
+                _q("The dot product of [1, 2] and [3, 4] is...", ["7", "10", "11", "24"], "11",
+                   "1x3 + 2x4 = 11."),
+                _q("The transpose of a matrix...", ["Inverts it", "Swaps its rows and columns", "Doubles it", "Removes the diagonal"], "Swaps its rows and columns",
+                   "Row i becomes column i."),
+            ],
+            "medium": [
+                _q("Multiplying a 2 x 3 matrix by a 3 x 4 matrix gives a matrix of shape...", ["2 x 4", "3 x 3", "4 x 2", "Not possible"], "2 x 4",
+                   "The inner dimensions (3) must match; the result takes the outer ones."),
+                _q("Two vectors are orthogonal when their dot product is...", ["1", "0", "Negative", "Equal to their lengths"], "0",
+                   "A zero dot product means the vectors are at right angles."),
+            ],
+            "hard": [
+                _q("PCA reduces features using the eigenvectors of the...", ["Identity matrix", "Covariance matrix", "Label vector", "Confusion matrix"], "Covariance matrix",
+                   "They point in the directions of greatest variance."),
+                _q("Gradient descent moves weights...", ["In the direction of the gradient", "Opposite to the gradient of the loss", "Randomly", "Only when the loss is zero"],
+                   "Opposite to the gradient of the loss", "Stepping against the gradient lowers the loss; the learning rate sets the step size."),
+            ],
+        },
+    },
 }
 
 def get_question_bank(course_id):

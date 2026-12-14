@@ -434,3 +434,91 @@ The elbow method plots error against k and looks for the point where improvement
 Because k-means uses Euclidean distance, features should be scaled first; otherwise large-scale features dominate.
 
 DBSCAN groups dense regions, can find arbitrarily shaped clusters and labels sparse points as noise. Hierarchical clustering builds a tree of nested clusters.
+
+
+COURSE: stats — MATH AND STATISTICS FOR MACHINE LEARNING
+
+TOPIC 1: DESCRIPTIVE STATISTICS
+
+Descriptive statistics summarise a dataset with a few numbers before any model is built.
+
+Measures of centre:
+- The mean is the sum of the values divided by their count. It is sensitive to outliers.
+- The median is the middle value of the sorted data. It is robust to outliers.
+- The mode is the most frequent value.
+
+Measures of spread:
+- The range is the maximum minus the minimum.
+- The variance is the average squared distance from the mean.
+- The standard deviation is the square root of the variance and has the same unit as the data.
+- The interquartile range (IQR) is Q3 minus Q1 and covers the middle 50% of the data.
+
+A value more than 1.5 x IQR below Q1 or above Q3 is commonly flagged as an outlier.
+Skewness describes asymmetry: in a right-skewed distribution the mean is usually greater than the median.
+Correlation measures the strength of a linear relationship between two variables, from -1 to 1. Correlation does not imply causation.
+
+TOPIC 2: PROBABILITY
+
+Probability measures how likely an event is, on a scale from 0 (impossible) to 1 (certain).
+The probabilities of all outcomes of an experiment add up to 1, and P(not A) = 1 - P(A).
+
+Two events are independent when one does not change the probability of the other; then P(A and B) = P(A) x P(B).
+For any two events, P(A or B) = P(A) + P(B) - P(A and B).
+
+Conditional probability is the probability of A given that B happened: P(A | B) = P(A and B) / P(B).
+
+Bayes' theorem reverses a conditional probability: P(A | B) = P(B | A) x P(A) / P(B).
+It updates a prior belief P(A) into a posterior P(A | B) after seeing evidence B. Naive Bayes classifiers apply this rule and assume features are independent given the class.
+
+The expected value of a random variable is its probability-weighted average outcome. For a fair six-sided die the expected value is 3.5.
+
+TOPIC 3: DISTRIBUTIONS
+
+A probability distribution describes how likely each value of a random variable is.
+
+The normal (Gaussian) distribution is symmetric and bell-shaped and is described by its mean and standard deviation.
+In a normal distribution about 68% of values lie within one standard deviation of the mean, about 95% within two and about 99.7% within three.
+A z-score tells how many standard deviations a value is from the mean: z = (x - mean) / standard deviation.
+
+The Bernoulli distribution models one trial with two outcomes, such as success or failure.
+The binomial distribution counts successes in n independent trials with the same success probability p; its mean is n x p.
+The Poisson distribution counts events in a fixed interval when events happen independently at a constant average rate.
+The uniform distribution gives every value in a range the same probability.
+
+The central limit theorem states that the distribution of sample means approaches a normal distribution as the sample size grows, whatever the shape of the original distribution.
+
+TOPIC 4: HYPOTHESIS TESTING
+
+Hypothesis testing decides whether data give enough evidence against a default claim.
+
+The null hypothesis (H0) states that there is no effect or no difference. The alternative hypothesis (H1) states that there is one.
+The p-value is the probability of seeing results at least as extreme as the observed ones if the null hypothesis is true.
+If the p-value is below the significance level, commonly 0.05, the null hypothesis is rejected.
+
+A Type I error rejects a true null hypothesis (a false positive). A Type II error fails to reject a false null hypothesis (a false negative).
+Statistical power is the probability of correctly rejecting a false null hypothesis; larger samples increase power.
+
+A t-test compares means: a two-sample t-test checks whether two groups have different means.
+A chi-square test checks whether two categorical variables are independent.
+A confidence interval gives a range of plausible values for a parameter; a 95% confidence interval is built by a method that captures the true value in 95% of repeated samples.
+
+A/B testing applies hypothesis testing to compare two versions of a product or model.
+
+TOPIC 5: LINEAR ALGEBRA
+
+Linear algebra is the language of machine learning: datasets, weights and images are stored as vectors and matrices.
+
+A vector is an ordered list of numbers. A matrix is a rectangular grid of numbers with rows and columns.
+A dataset is usually a matrix in which each row is an example and each column is a feature.
+
+The dot product of two vectors multiplies matching entries and adds the results. A linear model computes the dot product of a weight vector and a feature vector, plus a bias.
+Two vectors are orthogonal when their dot product is zero.
+
+Matrix multiplication of an m x n matrix by an n x p matrix gives an m x p matrix; the inner dimensions must match.
+The transpose of a matrix swaps its rows and columns.
+The identity matrix has ones on the diagonal and zeros elsewhere; multiplying by it leaves a matrix unchanged.
+
+An eigenvector of a matrix keeps its direction when the matrix is applied, and only its length is scaled by the eigenvalue.
+Principal component analysis (PCA) uses the eigenvectors of the covariance matrix to find the directions of greatest variance and reduce the number of features.
+
+Gradient descent updates model weights by moving them a small step, set by the learning rate, in the direction opposite to the gradient of the loss.

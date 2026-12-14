@@ -20,9 +20,40 @@ DB_DIR = PROJECT_ROOT / "data" / "chroma_db"
 
 COLLECTION_NAME = "course_materials"
 
-client = chromadb.PersistentClient(path=str(DB_DIR))
-collection = client.get_or_create_collection(name=COLLECTION_NAME)
-embedding_model = SentenceTransformer(settings.EMBEDDING_MODEL)
+# The vector store and embedding model load lazily, on first use. If either
+# fails (for example the model download from Hugging Face is unavailable) the
+# app still starts: retrieval raises, the workflow treats that as "no notes",
+# and plans fall back to rules with objectives marked unavailable.
+_store = {"collection": None, "model": None, "failed_at": None}
+_STORE_RETRY_SECONDS = 300
+_store_lock = threading.Lock()
+
+
+def _load_store():
+    with _store_lock:
+        if _store["collection"] is not None and _store["model"] is not None:
+            return _store["collection"], _store["model"]
+        if _store["failed_at"] and time.monotonic() - _store["failed_at"] < _STORE_RETRY_SECONDS:
+            raise RuntimeError("Knowledge base unavailable; retrying later.")
+        try:
+            if _store["collection"] is None:
+                client = chromadb.PersistentClient(path=str(DB_DIR))
+                _store["collection"] = client.get_or_create_collection(name=COLLECTION_NAME)
+            if _store["model"] is None:
+                _store["model"] = SentenceTransformer(settings.EMBEDDING_MODEL)
+        except Exception:
+            _store["failed_at"] = time.monotonic()
+            raise
+        _store["failed_at"] = None
+        return _store["collection"], _store["model"]
+
+
+def get_collection():
+    return _load_store()[0]
+
+
+def get_embedding_model():
+    return _load_store()[1]
 
 COURSE_PATTERN = r"(?im)^COURSE\s*:\s*([a-z0-9_]+)\b.*$"
 TOPIC_PATTERN = r"(?im)^TOPIC\s+\d+\s*:\s*(.+?)\s*$"
@@ -103,6 +134,8 @@ def ingest_materials():
             f"No .txt files found in {MATERIALS_DIR}"
         )
 
+    collection, embedding_model = _load_store()
+
     # Rebuild the collection so edited or removed material never lingers.
     if collection.count() > 0:
         collection.delete(ids=collection.get()["ids"])
@@ -153,6 +186,7 @@ def ensure_knowledge_base():
 
     Returns (chunk_count, rebuilt).
     """
+    collection = get_collection()
     stored = (collection.metadata or {}).get("fingerprint")
 
     if collection.count() == 0 or stored != materials_fingerprint():
@@ -162,6 +196,7 @@ def ensure_knowledge_base():
 
 
 def retrieve_context(query, topic=None, course_id=None, n_results=3):
+    collection, embedding_model = _load_store()
     query_embedding = embedding_model.encode([query]).tolist()
 
     filters = []

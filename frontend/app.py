@@ -157,6 +157,10 @@ hr { border-color:var(--line) !important; }
 .path-index { width:2rem; height:2rem; border-radius:50%; border:1px solid var(--line-2); display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:600; color:var(--ink-2); }
 .path-topic { font-weight:600; color:var(--ink); font-size:.97rem; }
 .path-action { color:var(--ink-2); font-size:.86rem; margin-top:.25rem; }
+.path-objective { margin-top:.55rem; padding:.5rem .7rem; border-left:3px solid var(--accent); background:var(--accent-soft); border-radius:0 8px 8px 0; color:var(--ink); font-size:.85rem; line-height:1.45; }
+.path-objective .obj-label { display:block; font-size:.68rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--accent-ink); margin-bottom:.15rem; }
+.path-objective.missing { border-left-color:var(--amber); background:var(--amber-soft); color:var(--ink-2); }
+.path-objective.missing .obj-label { color:var(--amber); }
 .path-score { font-variant-numeric:tabular-nums; font-weight:600; color:var(--ink); font-size:.95rem; text-align:right; }
 .path-score small { display:block; color:var(--muted); font-weight:500; font-size:.7rem; }
 
@@ -186,6 +190,17 @@ hr { border-color:var(--line) !important; }
 .review .a { font-size:.83rem; color:var(--ink-2); margin-top:.3rem; }
 .review .e { font-size:.8rem; color:var(--muted); margin-top:.25rem; }
 
+.career-banner { background:var(--accent); color:#fff; border-radius:var(--radius); padding:1.1rem 1.3rem; }
+.career-banner .eyebrow { color:#BFD8D0; }
+.career-banner .cb-title { font-family:'Source Serif 4', Georgia, serif; font-size:1.35rem; font-weight:600; margin:.15rem 0 .2rem; }
+.career-banner .cb-steps { font-size:.84rem; color:#DCEAE5; }
+.status-banner { border-radius:var(--radius); padding:1rem 1.2rem; border:1px solid var(--line); }
+.status-banner.behind { background:var(--amber-soft); border-color:#EBCB95; }
+.status-banner.on_track, .status-banner.ahead { background:var(--accent-soft); border-color:#BFD8D0; }
+.status-banner .sb-title { font-weight:600; font-size:1.02rem; color:var(--ink); }
+.status-banner .sb-body { color:var(--ink-2); font-size:.87rem; margin-top:.2rem; }
+.gap-row { display:grid; grid-template-columns:1fr auto; gap:.6rem; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:.6rem .85rem; margin-bottom:.4rem; font-size:.87rem; }
+.gap-row small { color:var(--muted); display:block; font-size:.75rem; }
 .callout { border:1px solid var(--line); background:var(--surface); border-radius:var(--radius); padding:1.1rem 1.2rem; }
 .callout-title { font-weight:600; color:var(--ink); font-size:.95rem; }
 .callout-body { color:var(--ink-2); font-size:.87rem; margin-top:.25rem; }
@@ -243,7 +258,7 @@ try:
     from pymongo.errors import PyMongoError
 
     from backend.app.api import routes as api
-    from backend.app.core.config import COURSE_CATALOG, settings
+    from backend.app.core.config import CAREER_PATHS, COURSE_CATALOG, settings
     from backend.app.database.mongodb import check_database_connection, ensure_indexes
     from backend.app.models.schemas import (
         AssessmentSubmission,
@@ -259,18 +274,26 @@ except Exception as startup_error:
     <p class="page-lede">The backend failed to load. Check that <span class="mono">MONGODB_URL</span>
     is set in <span class="mono">.env</span> or Streamlit secrets and that dependencies are installed.</p>
     """)
-    st.code(str(startup_error))
+    st.code(type(startup_error).__name__)  # type only: the message could contain connection details
     st.stop()
 
 
 @st.cache_resource(show_spinner="Preparing course knowledge base…")
 def initialise_backend():
-    chunks, _ = ensure_knowledge_base()
+    """Returns the chunk count, or None when the knowledge base could not load.
+
+    A failure is cached for this server process so every page does not retry
+    a slow download; plans then use rules and objectives show as unavailable.
+    """
     ensure_indexes()
-    return chunks
+    try:
+        chunks, _ = ensure_knowledge_base()
+        return chunks
+    except Exception:
+        return None
 
 
-initialise_backend()
+KNOWLEDGE_BASE_READY = initialise_backend() is not None
 
 
 def call(function, *args, **kwargs):
@@ -436,6 +459,11 @@ def render_sidebar():
             st.session_state.course_id = None
             st.session_state.course_state = None
             go("catalog")
+        if st.button("ML Scientist path", width="stretch", key="nav_career",
+                     type="primary" if st.session_state.stage == "career" else "secondary"):
+            st.session_state.course_id = None
+            st.session_state.course_state = None
+            go("career")
         if st.button("Sign out", width="stretch", key="nav_signout"):
             sign_out()
 
@@ -472,7 +500,7 @@ def render_auth():
           <p>A short placement check sets your starting point. Specialised agents then plan your
           path, retrieve course material, set practice and adapt after every attempt.</p>
           <ul class="brand-list">{course_items}</ul>
-          <div class="brand-foot">Five courses · Placement check · Adaptive practice</div>
+          <div class="brand-foot">Six courses · ML Scientist career path · Adaptive practice</div>
         </div>
         """)
 
@@ -560,6 +588,17 @@ def render_catalog():
     <div class="page-title">{'Welcome back' if started else 'Welcome'}, {first_name}</div>
     <p class="page-lede">{lede}</p>
     """)
+    st.write("")
+
+    for path in CAREER_PATHS.values():
+        steps = " → ".join(COURSE_CATALOG[week["course_id"]]["title"] for week in path["weeks"])
+        banner, action = st.columns([4, 1], vertical_alignment="center")
+        with banner:
+            render_html(f"""<div class="career-banner"><div class="eyebrow">Career path · {len(path['weeks'])} weeks</div>
+            <div class="cb-title">{esc(path['title'])}</div><div class="cb-steps">{esc(steps)}</div></div>""")
+        with action:
+            if st.button("Open career path", key=f"career_{path['id']}", type="primary", width="stretch"):
+                go("career")
     st.write("")
 
     courses = list(COURSE_CATALOG.values())
@@ -726,10 +765,30 @@ def render_mastery(rows):
     render_html(f'<div class="tile">{"".join(items)}</div>')
 
 
+OBJECTIVE_SOURCE_LABELS = {"llm": "LLM coach, checked against the notes", "course_notes": "from the course notes"}
+
+
+def objective_markup(item):
+    """Learning objective block. Plans saved before objectives existed show nothing."""
+    source = item.get("objective_source")
+    objective = item.get("learning_objective")
+    if objective and source in OBJECTIVE_SOURCE_LABELS:
+        return (f'<div class="path-objective"><span class="obj-label">Learning objective · '
+                f'{esc(OBJECTIVE_SOURCE_LABELS[source])}</span>{esc(objective)}</div>')
+    if source == "unavailable":
+        return ('<div class="path-objective missing"><span class="obj-label">Objective unavailable</span>'
+                'Not enough course material for this topic to state an objective.</div>')
+    return ""
+
+
 def render_learning_path(path, show_material=True):
     if not path:
         st.info("Your personalised learning path will appear here after the placement check.")
         return
+
+    if not KNOWLEDGE_BASE_READY:
+        st.warning("Course notes could not be loaded right now, so this plan uses rule-based advice "
+                   "and some learning objectives may be unavailable.", icon=":material/info:")
 
     for index, item in enumerate(path, 1):
         priority = item.get("priority", "Medium")
@@ -744,6 +803,7 @@ def render_learning_path(path, show_material=True):
               <span class="pill">{esc(difficulty.title())} practice</span>
             </div>
             <div class="path-action">{esc(item.get('recommended_action', ''))}</div>
+            {objective_markup(item)}
           </div>
           <div class="path-score">{fmt_score(item.get('score'))}<small>last score</small></div>
         </div>
@@ -977,6 +1037,130 @@ def render_workspace():
         render_progress(course)
 
 
+# ============================================================ CAREER ======
+
+STATUS_LABELS = {"mastered": "Mastered", "in_progress": "In progress", "not_started": "Not started"}
+
+
+def render_career():
+    user = st.session_state.user
+    report = call(api.get_career_report, user["student_id"])
+    if report is None:
+        return
+
+    if not report.get("enrolled"):
+        path = CAREER_PATHS["ml_scientist"]
+        render_html(f"""<div class="eyebrow">Career path</div><div class="page-title">Become an {esc(path['title'])}</div>
+        <p class="page-lede">{esc(path['tagline'])} Each week covers one course: five study days (one topic a day),
+        a weekly assessment on day 6 and a review day. The analyzer tracks every day how far ahead or behind you are.</p>""")
+        rows = "".join(
+            f'<div class="gap-row"><div><b>Week {w["week"]} · {esc(COURSE_CATALOG[w["course_id"]]["title"])}</b>'
+            f'<small>{esc(w["focus"])} · 5 topics, weekly assessment on day 6</small></div></div>'
+            for w in path["weeks"])
+        render_html(rows)
+        st.write("")
+        if st.button("Start the ML Scientist path", type="primary"):
+            if call(api.enroll_career_path, user["student_id"], path["id"]):
+                flash("You joined the ML Scientist path. Week 1 starts today.")
+                st.rerun()
+        return
+
+    render_html(f"""<div class="eyebrow">Career path · Week {report['week']} of {report['total_weeks']} · Day {report['day']} of {report['total_days']}</div>
+    <div class="page-title">{esc(report['title'])}</div>
+    <p class="page-lede">Your target is {report['target_score']:.0f}% in every topic. Mastered topics count towards the path.</p>""")
+
+    # ---- how far behind
+    if report["status"] == "behind":
+        title = f"You are {report['days_behind']} study day{'s' if report['days_behind'] != 1 else ''} behind schedule"
+        body = f"{len(report['lacking'])} topic(s) due by today are not mastered yet. Close the gaps below first."
+    elif report["status"] == "ahead":
+        title = f"You are ahead of schedule by {report['topics_ahead']} topic(s)"
+        body = "Every topic due so far is mastered. Keep going."
+    else:
+        title = "You are on track"
+        body = "Every topic due so far is mastered."
+    render_html(f'<div class="status-banner {report["status"]}"><div class="sb-title">{esc(title)}</div><div class="sb-body">{esc(body)}</div></div>')
+    st.write("")
+
+    c1, c2, c3, c4 = st.columns(4, gap="small")
+    with c1:
+        tile("Path progress", f"{report['progress_pct']:.0f}%", f"{report['mastered']} of {report['total_topics']} topics mastered")
+    with c2:
+        tile("Expected by today", f"{report['expected_pct']:.0f}%", "Topics due on the schedule")
+    with c3:
+        tile("Days behind", str(report["days_behind"]), "Due topics not yet mastered")
+    with c4:
+        week = report["weekly"][report["week"] - 1]
+        tile("This week", f"{week['mastered']}/{week['total']}", f"{week['course']}")
+
+    # ---- daily analysis
+    today = report["today"]
+    task = today["task"]
+    render_html('<div class="section-title">Today</div>')
+    with st.container(border=True):
+        left, right = st.columns([2, 1], vertical_alignment="center")
+        with left:
+            detail = ""
+            if task["kind"] == "study":
+                detail = (f"{esc(task['course'])} · {STATUS_LABELS[task['status']]}"
+                          + (f" · last score {fmt_score(task['score'])}" if task["score"] is not None else ""))
+            elif task["kind"] == "assessment":
+                detail = "Done" if task["status"] == "done" else "Take a placement check or practice set in this course today."
+            practised = ", ".join(today["topics_practised"]) or "nothing yet"
+            render_html(f"""<div class="callout-title">{esc(task['title'])}</div>
+            <div class="callout-body">{detail}</div>
+            <div class="callout-body" style="margin-top:.4rem">Activity today: <b>{today['attempts']}</b> attempt(s)
+            {f"· best score <b>{fmt_score(today['best_score'])}</b>" if today['best_score'] is not None else ""} · topics practised: {esc(practised)}</div>""")
+        with right:
+            if task.get("course_id"):
+                label = "Take weekly assessment" if task["kind"] == "assessment" else "Open course"
+                if st.button(label, type="primary", width="stretch", key="career_today"):
+                    open_course(task["course_id"])
+
+    # ---- weekly analysis
+    render_html('<div class="section-title">Weekly analysis</div><p class="section-note">Topics mastered per week against the target of 5, with the weekly assessment.</p>')
+    weeks = pd.DataFrame([{
+        "Week": f"W{w['week']} · {w['course']}",
+        "Mastered": w["mastered"],
+        "Status": w["status"].title(),
+    } for w in report["weekly"]])
+    chart = (
+        alt.Chart(weeks).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3)
+        .encode(
+            y=alt.Y("Week:N", title=None, sort=None, axis=alt.Axis(labelLimit=260, labelOverlap=False)),
+            x=alt.X("Mastered:Q", title="Topics mastered", scale=alt.Scale(domain=[0, 5]), axis=alt.Axis(tickMinStep=1)),
+            color=alt.Color("Status:N", title=None, scale=alt.Scale(
+                domain=["Completed", "Current", "Upcoming"], range=["#1E5B4F", "#C9861A", "#C9D6D1"])),
+            tooltip=["Week", "Status", "Mastered"],
+        )
+        .properties(height=240)
+        .configure_axis(grid=True, gridColor="#ECEAE4", domainColor="#D6D2C8", labelColor="#737985", titleColor="#737985")
+        .configure_legend(orient="top", labelColor="#3F444D")
+        .configure_view(strokeWidth=0)
+    )
+    st.altair_chart(chart, width="stretch")
+    st.dataframe(pd.DataFrame([{
+        "Week": w["week"],
+        "Course": w["course"],
+        "Status": w["status"].title(),
+        "Mastered": f"{w['mastered']}/{w['total']}",
+        "Average topic score": w["average_score"] or 0,
+        "Weekly assessment": (fmt_score(w["assessment_score"]) if w["assessment_taken"]
+                              else "Not taken" if w["status"] != "upcoming" else "—"),
+    } for w in report["weekly"]]), hide_index=True, width="stretch", column_config={
+        "Average topic score": st.column_config.ProgressColumn(min_value=0, max_value=100, format="%.0f%%"),
+    })
+
+    # ---- what is lacking
+    render_html('<div class="section-title">What is lacking</div><p class="section-note">Topics due by today that are below the target, oldest first.</p>')
+    if not report["lacking"]:
+        st.success("Nothing is lacking: every topic due so far is mastered.", icon=":material/check_circle:")
+    for gap in report["lacking"]:
+        score = "not attempted" if gap["score"] is None else f"{gap['score']:.0f}% · {gap['gap']:.0f} points short"
+        render_html(f"""<div class="gap-row"><div><b>{esc(gap['topic'])}</b><small>Week {gap['week']} · {esc(gap['course'])} · due {gap['due'].strftime('%d %b')}</small></div>
+        <div style="color:var(--amber);font-weight:600">{esc(score)}</div></div>""")
+
+
 # ============================================================= ADMIN ======
 
 ACCENT = "#1E5B4F"
@@ -995,9 +1179,12 @@ def styled(chart, height=230):
 
 def on_llm_toggle():
     mode = "llm" if st.session_state.llm_switch else "rules"
-    if call(api.admin_set_llm_mode, mode):
-        flash("LLM coach turned on" if mode == "llm" else "Switched to rule-based advice only",
-              ":material/smart_toy:" if mode == "llm" else ":material/rule:")
+    if not call(api.admin_set_llm_mode, mode):
+        # Not saved (database unreachable): put the switch back so it shows the real mode.
+        st.session_state.llm_switch = not st.session_state.llm_switch
+        return
+    flash("LLM coach turned on" if mode == "llm" else "Switched to rule-based advice only",
+          ":material/smart_toy:" if mode == "llm" else ":material/rule:")
 
 
 def render_admin():
@@ -1167,6 +1354,8 @@ else:
     render_sidebar()
     if stage == "catalog":
         render_catalog()
+    elif stage == "career":
+        render_career()
     elif stage == "diagnostic":
         render_diagnostic()
     else:

@@ -19,11 +19,15 @@ logger = logging.getLogger("adaptive_learning")
 async def lifespan(app: FastAPI):
     logger.info("Initializing %s...", APP_NAME)
 
-    count, rebuilt = ensure_knowledge_base()
-    if rebuilt:
-        logger.info("Knowledge base (re)built with %s chunks.", count)
-    else:
-        logger.info("Knowledge base up to date with %s chunks.", count)
+    try:
+        count, rebuilt = ensure_knowledge_base()
+        if rebuilt:
+            logger.info("Knowledge base (re)built with %s chunks.", count)
+        else:
+            logger.info("Knowledge base up to date with %s chunks.", count)
+    except Exception as error:
+        logger.warning("Knowledge base unavailable (%s); plans will use rules without course notes.",
+                       type(error).__name__)
 
     if not ensure_indexes():
         logger.warning("Could not create MongoDB indexes; is the database reachable?")
