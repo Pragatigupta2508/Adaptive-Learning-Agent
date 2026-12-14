@@ -64,7 +64,8 @@ def knowledge_retrieval_node(state: LearningState):
 def curriculum_planner_node(state: LearningState):
     learning_plan = create_learning_path(
         state["performance_report"],
-        state.get("retrieved_context", {})
+        state.get("retrieved_context", {}),
+        course_title=get_course(state.get("course_id", DEFAULT_COURSE_ID))["title"]
     )
 
     return {"learning_plan": learning_plan}

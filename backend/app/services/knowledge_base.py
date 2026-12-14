@@ -1,8 +1,15 @@
+from collections import OrderedDict
+from datetime import datetime, timezone
 from pathlib import Path
 import hashlib
+import json
+import logging
 import re
+import threading
+import time
 
 import chromadb
+import requests
 from sentence_transformers import SentenceTransformer
 
 from backend.app.core.config import DEFAULT_COURSE_ID, settings
@@ -176,3 +183,119 @@ def retrieve_context(query, topic=None, course_id=None, n_results=3):
         search_args["where"] = {"$and": filters}
 
     return collection.query(**search_args)
+
+
+# ---------------------------------------------------------------------------
+# LLM generation (the "G" in RAG)
+#
+# One small request per plan, never per topic. Answers are cached, requests
+# are spaced out and counted against a daily cap stored in MongoDB, so the
+# free tier is never exhausted. Any failure returns None and the agents fall
+# back to their rule-based wording.
+# ---------------------------------------------------------------------------
+
+logger = logging.getLogger(__name__)
+
+_llm_lock = threading.Lock()
+_llm_cache = OrderedDict()
+_LLM_CACHE_SIZE = 256
+_last_request_at = 0.0
+_local_usage = {"day": None, "count": 0}
+
+
+def llm_enabled():
+    return bool(settings.LLM_API_KEY.strip())
+
+
+def _reserve_daily_request():
+    """Count one request against today's cap. Returns False when the cap is reached."""
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    cap = settings.LLM_MAX_REQUESTS_PER_DAY
+
+    try:
+        from backend.app.database.mongodb import llm_usage_collection
+        from pymongo import ReturnDocument
+
+        record = llm_usage_collection.find_one_and_update(
+            {"_id": day},
+            {"$inc": {"count": 1}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER
+        )
+        return record["count"] <= cap
+    except Exception:
+        # Database unavailable: fall back to an in-process counter.
+        if _local_usage["day"] != day:
+            _local_usage.update(day=day, count=0)
+        _local_usage["count"] += 1
+        return _local_usage["count"] <= cap
+
+
+def _extract_json(text):
+    text = (text or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start:end + 1])
+    except ValueError:
+        return None
+
+
+def generate_json(system_prompt, user_prompt):
+    """Ask the LLM for a JSON object. Returns a dict, or None if unavailable."""
+    global _last_request_at
+
+    if not llm_enabled():
+        return None
+
+    key = hashlib.sha256(f"{settings.LLM_MODEL}|{system_prompt}|{user_prompt}".encode("utf-8")).hexdigest()
+
+    with _llm_lock:
+        if key in _llm_cache:
+            _llm_cache.move_to_end(key)
+            return _llm_cache[key]
+
+        if not _reserve_daily_request():
+            logger.warning("LLM daily request cap reached; using rule-based output.")
+            return None
+
+        # Space requests out to stay under the per-minute limit.
+        wait = settings.LLM_MIN_SECONDS_BETWEEN_REQUESTS - (time.monotonic() - _last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        _last_request_at = time.monotonic()
+
+        try:
+            response = requests.post(
+                settings.LLM_BASE_URL.rstrip("/") + "/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {settings.LLM_API_KEY.strip()}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "model": settings.LLM_MODEL,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt}
+                    ],
+                    "temperature": 0.4,
+                    "max_tokens": settings.LLM_MAX_OUTPUT_TOKENS
+                },
+                timeout=settings.LLM_TIMEOUT_SECONDS
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+        except Exception as error:
+            logger.warning("LLM request failed (%s); using rule-based output.", error)
+            return None
+
+        result = _extract_json(content)
+        if result is None:
+            logger.warning("LLM returned no valid JSON; using rule-based output.")
+            return None
+
+        _llm_cache[key] = result
+        if len(_llm_cache) > _LLM_CACHE_SIZE:
+            _llm_cache.popitem(last=False)
+        return result

@@ -227,7 +227,7 @@ def generate_learning(submission: AssessmentSubmission):
     _require_course(submission.course_id)
     report = analyze_performance(submission.answers)
 
-    learning_plan = create_learning_path(report)
+    learning_plan = create_learning_path(report, course_title=COURSE_CATALOG[submission.course_id]["title"])
 
     assignment = generate_assignment(
         learning_plan["learning_path"],
@@ -383,7 +383,8 @@ def adapt_after_assignment(assignment_id: str):
         or []
     )
 
-    adaptive_plan = adapt_learning_path(evaluation, previous_path)
+    course = COURSE_CATALOG.get(course_id) or COURSE_CATALOG[DEFAULT_COURSE_ID]
+    adaptive_plan = adapt_learning_path(evaluation, previous_path, course_title=course["title"])
 
     progress_collection.update_one(
         _course_filter(assignment_record["student_id"], course_id),

@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,31 @@ class Settings(BaseSettings):
     # Knowledge retrieval
     RETRIEVAL_RESULTS_PER_TOPIC: int = 2
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
+
+    # LLM coach (Google Gemini, free tier, through its OpenAI-compatible API).
+    # Leave LLM_API_KEY empty to run without the LLM: the agents then use
+    # their rule-based wording, so the app always works.
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = "gemini-flash-lite-latest"
+    LLM_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    LLM_TIMEOUT_SECONDS: float = 15
+    LLM_MAX_OUTPUT_TOKENS: int = 700
+    # Budget guards, kept well under the free-tier limits so quota never runs out.
+    LLM_MAX_REQUESTS_PER_DAY: int = 300
+    LLM_MIN_SECONDS_BETWEEN_REQUESTS: float = 5
+
+    @field_validator("LLM_TIMEOUT_SECONDS", "LLM_MAX_OUTPUT_TOKENS",
+                     "LLM_MAX_REQUESTS_PER_DAY", "LLM_MIN_SECONDS_BETWEEN_REQUESTS", mode="before")
+    @classmethod
+    def _llm_number_or_default(cls, value, info):
+        # A mistyped LLM setting must never stop the app: use the default instead.
+        try:
+            number = float(value)
+            if number < 0:
+                raise ValueError
+            return int(number) if cls.model_fields[info.field_name].annotation is int else number
+        except (TypeError, ValueError):
+            return cls.model_fields[info.field_name].default
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,7 +1,8 @@
 from backend.app.core.config import settings
+from backend.app.agents.curriculum_planner import PRIORITY_ORDER, coach_learning_path
 
 
-def adapt_learning_path(evaluation_result, previous_learning_path=None):
+def adapt_learning_path(evaluation_result, previous_learning_path=None, course_title="this course"):
     """Adaptive engine agent: re-prioritise topics from the latest evaluation.
 
     Study material from the previous learning path is carried over so the
@@ -47,7 +48,23 @@ def adapt_learning_path(evaluation_result, previous_learning_path=None):
             "study_material": materials.get(topic, [])
         })
 
+    # Weakest topics first, matching the curriculum planner's ordering.
+    updated_path.sort(key=lambda entry: PRIORITY_ORDER[entry["priority"]])
+
+    mistakes = [
+        f"{item.get('topic')}: {item.get('question')} (answered {item.get('submitted_answer')}, "
+        f"correct {item.get('correct_answer')})"
+        for item in evaluation_result.get("results", [])
+        if not item.get("is_correct")
+    ]
+    updated_path, summary, source = coach_learning_path(
+        updated_path, course_title, "latest practice set", mistakes
+    )
+
     return {
         "updated_learning_path": updated_path,
+        "coach_summary": summary,
+        "generated_by": source,
+        "llm_model": settings.LLM_MODEL if source == "llm" else None,
         "message": "Curriculum successfully adapted using student performance."
     }
